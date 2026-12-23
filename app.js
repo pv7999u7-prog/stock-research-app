@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -238,7 +238,23 @@ function pageCard(id) {
     <div class="card"><h3>AI 查新聞${n ? `<span class="r">${esc(n.date)}</span>` : ''}</h3>${n ? `<div><span class="tag ${VERD[n.verdict]}">${esc(n.verdict)}</span></div><p>${esc(n.summary)}</p>${n.points.map(p => `<div class="cap">・${esc(p)}</div>`).join('')}
       ${n.sources.filter(x => http(x.url)).map(x => `<a class="list-item" style="font-size:13px" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}<div class="cap">${esc(x.date)}</div></a>`).join('')}<p class="cap">AI 可能出錯，請點來源確認；不影響模擬單換股。</p>` : '<div class="msg">未更新。只查要買進或變弱的股票。</div>'}</div>`;
 }
-const pageReports = () => header('報告', updatedLine()) + placeholder('報告', '模擬單跑滿一個月後，每月對帳會放在這裡。');
+/* ---------- 每週檢討 ---------- */
+const ppt = x => sign(x, 1).replace('%', '') + ' 點';
+function pageReports(id) {
+  const all = state.data ? Object.values(state.data.report).filter(r => r.accts).sort((a, b) => (a.date < b.date ? 1 : -1)) : [];
+  if (!all.length) return header('每週檢討', updatedLine()) + placeholder('每週檢討', '每週六早上會有一份：本週表現、哪幾檔賺賠最多、換股換得好不好。');
+  const r = all.find(x => x.date === id) || all[0], names = l => (l.length ? esc(l.join('、')) : '沒有');
+  const con = l => (l.length ? l.map(x => `${esc(x.name)} <span class="${cls(x.pp)}">${ppt(x.pp)}</span>`).join('、') : '沒有');
+  return header('每週檢討', `${esc(r.frm)} 到 ${esc(r.date)}・第 ${r.weeks} 週`) + `<div class="card"><h3>成績<span class="r">大盤${esc(r.regime)}</span></h3><div class="scroll"><table><tr><th>做法</th><th>本週</th><th>累計</th><th>累計比 0050</th></tr>
+      ${r.accts.map(a => `<tr><td>${esc(a.name)}</td><td class="${cls(a.week)}">${sign(a.week)}</td><td class="${cls(a.total)}">${sign(a.total)}</td><td class="${cls(a.exTotal)}">${ppt(a.exTotal)}</td></tr>`).join('')}
+      <tr><td>0050</td><td class="${cls(r.bench.week)}">${sign(r.bench.week)}</td><td class="${cls(r.bench.total)}">${sign(r.bench.total)}</td><td>—</td></tr></table></div></div>
+    <div class="card"><h3>有沒有異常</h3>${r.alerts.length ? r.alerts.map(x => `<p class="msg">⚠️ ${esc(x)}</p>`).join('') : '<p class="msg">沒有，和 0050 的差距在回測的正常範圍內。</p>'}
+      ${r.accts.map(a => `<div class="cap">・${esc(a.name)}：正常範圍 ${ppt(a.range[0])} 到 ${ppt(a.range[1])}</div>`).join('')}${r.early ? '<p class="cap">開始不到 13 週，輸贏多半是運氣，先看有沒有出錯，不急著改規則。</p>' : ''}</div>
+    ${r.accts.map(a => `<div class="card"><h3>${esc(a.name)}</h3><p class="msg">賺最多：${con(a.best)}</p><p class="msg">賠最多：${con(a.worst)}</p><p class="msg">買進：${names(a.buys)}</p><p class="msg">賣出：${names(a.sells)}</p>${kv('本週交易成本', money(a.cost) + ' 元')}
+      ${a.swaps.length ? `<div class="cap" style="margin-top:10px">換股後到現在（換進的比換出的漲得多，就是換對）</div><div class="scroll"><table><tr><th>換股日</th><th>換出</th><th>換進</th><th></th></tr>${a.swaps.map(w => `<tr><td>${esc(w.d.slice(5))}</td><td class="${cls(w.out)}">${sign(w.out)}</td><td class="${cls(w.inn)}">${sign(w.inn)}</td><td>${w.inn > w.out ? '換對' : '換錯'}</td></tr>`).join('')}</table></div>` : ''}
+      ${a.weak.length ? `<div class="cap" style="margin-top:10px">要留意的持股</div>${a.weak.map(w => `<a class="list-item" href="#card/${esc(w.sid)}"><b>${esc(w.name)}</b> ${stTag(w.state)}${w.news ? `<span class="tag ${VERD[w.news]}">新聞：${esc(w.news)}</span>` : ''}</a>`).join('')}` : ''}</div>`).join('')}
+    ${all.length > 1 ? `<div class="card"><h3>過去的報告</h3>${all.map(x => `<a class="list-item" href="#reports/${esc(x.date)}">${esc(x.date)}</a>`).join('')}</div>` : ''}<p class="cap" style="padding:0 4px 12px">「點」是百分點：賺最多、賠最多是該股讓整個帳戶漲跌多少。</p>`;
+}
 
 function pageSettings() {
   const c = state.cfg || {}, st = state.status;
@@ -326,7 +342,7 @@ function render() {
   nav.style.display = ''; nav.innerHTML = tabs();
   const r = route();
   app.innerHTML = r === 'settings' ? pageSettings() : r === 'themes' ? pageThemes() : r.startsWith('theme/') ? pageTheme(decodeURIComponent(r.slice(6)))
-    : r === 'cards' ? pageCards() : r.startsWith('card/') ? pageCard(decodeURIComponent(r.slice(5))) : r.startsWith('ledger') ? pageLedger(r.slice(7)) : r === 'reports' ? pageReports() : pageHome();
+    : r === 'cards' ? pageCards() : r.startsWith('card/') ? pageCard(decodeURIComponent(r.slice(5))) : r.startsWith('ledger') ? pageLedger(r.slice(7)) : r.startsWith('reports') ? pageReports(r.slice(8)) : pageHome();
   bindCommon();
   if (r === 'settings') bindSettings();
 }
