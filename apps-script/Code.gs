@@ -2,7 +2,7 @@
 // Mac 寫（publish／notify）、App 讀（read／card）。所有請求都是 POST，body 要帶 key（密碼）。
 // repo 裡的 KEY 是佔位字；部署時才換成真密碼（真密碼不進 Git）。
 const KEY = '請改成密碼';
-const SCRIPT_VERSION = 1;
+const SCRIPT_VERSION = 2;
 const PUSH_SUBJECT = 'https://pv7999u7-prog.github.io/stock-research-app/';
 const MAX_CELL = 49000;
 // type → 分頁名稱（Mac 送什麼 type，就寫進哪個分頁）
@@ -22,7 +22,7 @@ function doPost(e) {
   if (!fn) return json({ ok: false, error: '不認得的動作：' + body.action });
   const lock = LockService.getScriptLock();
   try {
-    lock.waitLock(20000);
+    lock.waitLock(30000);
     const out = fn(body.payload || {});
     return json(Object.assign({ ok: true, scriptVersion: SCRIPT_VERSION }, out));
   } catch (err) {
@@ -72,6 +72,32 @@ const ACTIONS = {
     s.getRange(row, 1, 1, 4).setNumberFormat('@').setValues([[key, String(version), now(), data]]);
     props().setProperty('last-publish', now() + ' ' + type + '/' + key);
     return { message: `已寫入 ${type}/${key}` };
+  },
+  // Mac：一次寫入多筆（同一分頁一次讀、一次寫，比逐筆快很多）。payload.rows = [{type, key, version, data}]
+  publishMany(p) {
+    const rows = p.rows || [], byType = {}, out = { written: 0, skipped: 0 };
+    rows.forEach(r => {
+      const data = String(r.data || '');
+      if (!r.key || !Number(r.version)) throw new Error('缺少 key 或 version');
+      if (data.length > MAX_CELL) throw new Error('資料太大，請切段：' + r.key);
+      JSON.parse(data);
+      (byType[r.type] = byType[r.type] || []).push(r);
+    });
+    Object.keys(byType).forEach(type => {
+      const s = sheetOf(type), last = s.getLastRow();
+      const cur = last > 1 ? s.getRange(2, 1, last - 1, 4).getDisplayValues() : [];
+      const idx = {}; cur.forEach((r, i) => { idx[r[0]] = i; });
+      byType[type].forEach(r => {
+        const key = String(r.key).slice(0, 120), ver = Number(r.version), i = idx[key];
+        if (i != null && Number(cur[i][1]) >= ver) { out.skipped++; return; }
+        const row = [key, String(ver), now(), String(r.data)];
+        if (i != null) cur[i] = row; else { idx[key] = cur.length; cur.push(row); }
+        out.written++;
+      });
+      if (cur.length) s.getRange(2, 1, cur.length, 4).setNumberFormat('@').setValues(cur);
+    });
+    props().setProperty('last-publish', now() + ' ' + out.written + ' 筆');
+    return { message: `寫入 ${out.written} 筆、略過 ${out.skipped} 筆`, written: out.written, skipped: out.skipped };
   },
   // Mac：刪除一筆（例如族群改版後移除的族群）
   remove(p) {
