@@ -13,6 +13,8 @@
 <style>
 :root{--bg:#0c182c;--card:#13233d;--card-2:#1b2f4f;--line:#243a5e;--text:#e8eef7;--sub:#93a4bd;--tint:#14b8a6;--gold:#f5be3c;--up:#ef4444;--down:#22c55e;--warn:#f59e0b}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{min-height:100%;background:var(--bg)}
+body{min-height:100vh;min-height:100dvh;box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif}
 #app{padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 84px);max-width:760px;margin:0 auto}
 .top{display:flex;align-items:center;gap:10px;margin:6px 0 14px}
@@ -56,7 +58,7 @@ th{color:var(--sub);font-weight:500}
 th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
 .scroll{overflow-x:auto;margin:0 -4px}
 .empty{padding:18px 6px;text-align:center;color:var(--sub);font-size:14px}
-.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:rgba(12,24,44,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(env(safe-area-inset-bottom) + 6px)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;background:rgba(12,24,44,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 4px calc(env(safe-area-inset-bottom) + 6px)}
 .tabs a{flex:1;text-align:center;color:var(--sub);text-decoration:none;font-size:11px}
 .tabs a b{display:block;font-size:21px;line-height:1.25;font-weight:400}
 .tabs a.on{color:var(--tint)}
