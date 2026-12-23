@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -180,7 +180,7 @@ function ledgerCard(L) {
 }
 // 三條線：每月全換、分批轉換、0050（都從 100 開始）
 function navChart(accts) {
-  const L = [...accts.map((a, i) => ({ n: a.name, c: ['#ffb74d', '#64b5f6'][i], v: a.nav })), { n: '0050', c: '#9fb0c8', v: accts[0].bench }];
+  const L = [...accts.map((a, i) => ({ n: a.name, c: ['#ffb74d', '#64b5f6', '#81c784'][i], v: a.nav })), { n: '0050', c: '#9fb0c8', v: accts[0].bench }];
   const n = L[0].v.length;
   if (n < 2) return '<div class="empty">明天收盤後開始有走勢</div>';
   const all = L.flatMap(l => l.v.map(p => p[1] / 10000)), lo = Math.min(...all), hi = Math.max(...all), pad = Math.max(.5, (hi - lo) * .08), a = lo - pad, z = hi + pad;
@@ -195,9 +195,10 @@ function navChart(accts) {
 const RULES = {
   M: '每月底用總分選前 10 名（同產業最多 3 檔），下個交易日收盤全部換成等權。',
   S: '每 5 個交易日檢查一次。持股掉出前 10、近 20 天沒贏 0050，而且有股票分數高 10 分以上，才先轉 1/3；隔 10 個交易日再看，還成立就再轉 1/3。基本面和走勢都弱就全部賣出；被大盤拖累的先觀望。',
+  V: '選股和換股時間跟每月全換一樣，但這 10 檔近 60 天波動太大時就少買：波動 40% 只買 50%，其餘留現金；波動低於 20% 就買滿，不借錢。',
 };
 function pageLedger(id) {
-  const all = state.data ? ['M', 'S'].map(k => state.data.nav[k]).filter(Boolean) : [];
+  const all = state.data ? ['M', 'S', 'V'].map(k => state.data.nav[k]).filter(Boolean) : [];
   if (!all.length) return header('模擬單', updatedLine()) + placeholder('模擬單', '還沒有資料，按 ↻ 更新');
   const cur = all.find(a => a.id === id) || all[0], b = cur.bench[cur.bench.length - 1][1] / 10000 - 100;
   return header('模擬單', updatedLine()) + `<div class="card"><h3>走勢</h3>${navChart(all)}</div>
@@ -205,7 +206,7 @@ function pageLedger(id) {
     <div class="card"><h3>${esc(cur.name)}</h3>${kv('累計報酬', sign(cur.ret), cls(cur.ret))}${kv('比 0050', sign(cur.ret - b).replace('%', '') + ' 個百分點', cls(cur.ret - b))}${kv('最大跌幅', fmt(cur.mdd, 1) + '%')}
       ${kv('帳戶淨值', money(cur.value) + ' 元')}${kv('股票比例', fmt(cur.expo, 0) + '%')}${kv('累計交易成本', money(cur.cost) + ' 元')}<p class="cap">${RULES[cur.id]}</p></div>
     ${cur.pending.length ? `<div class="card"><h3>下個交易日要調整</h3>${cur.pending.map(p => `<a class="list-item" href="#card/${esc(p.sid)}"><div style="display:flex"><b>${p.to > p.frm ? '買' : '賣'} ${esc(p.name)}</b><span style="margin-left:auto">${fmt(p.frm, 0)}% → ${fmt(p.to, 0)}%</span></div><div class="cap">${esc(p.why)}</div></a>`).join('')}</div>` : ''}
-    ${cur.notes.length ? `<div class="card"><h3>觀望與轉換進度</h3>${cur.notes.map(n => `<div class="cap">・${esc(n)}</div>`).join('')}</div>` : ''}
+    ${cur.notes.length ? `<div class="card"><h3>目前狀況</h3>${cur.notes.map(n => `<div class="cap">・${esc(n)}</div>`).join('')}</div>` : ''}
     <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.rank ? '第 ' + p.rank + ' 名' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
     <div class="card"><h3>交易紀錄<span class="r">共 ${cur.ntrades} 筆</span></h3>${cur.trades.length ? cur.trades.map(t => `<div class="list-item"><div style="display:flex"><b>${t.side} ${esc(t.name)}</b><span style="margin-left:auto">${money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${t.pnl > 0 ? '+' : ''}${money(t.pnl)}</span>`}</div></div>`).join('') : '<div class="msg">還沒有成交</div>'}</div>
     <p class="cap" style="padding:0 4px 12px">模擬單不會真的下單。每個帳戶 100 萬，以收盤價成交，已扣手續費、證交稅與滑價；配息以再投入計算。</p>`;
