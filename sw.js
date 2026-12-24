@@ -1,6 +1,6 @@
 // 離線快取：只快取 App 本身的檔案；Apps Script 的資料一律不經過快取。改程式後把 VERSION 改一下。
 const PREFIX = 'sr-';
-const VERSION = PREFIX + 'v7';
+const VERSION = PREFIX + 'v8';
 const FILES = ['./', 'index.html', 'lock.js', 'app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

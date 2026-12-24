@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -139,12 +139,47 @@ function pageHome() {
      <div class="card"><h3>待處理</h3>${snap.todo && snap.todo.length ? snap.todo.map(x => `<div class="kv"><span>${esc(x.date || '')}</span><span>${esc(x.text || '')}</span></div>`).join('') : '<div class="msg">沒有</div>'}</div>`;
 }
 
+const segThemes = k => `<div style="display:flex;gap:8px;margin:0 0 12px">${[['themes', '族群熱度'], ['radar', '題材雷達'], ['chains', '產業鏈']].map(([x, t]) => `<a class="btn ${k === x ? '' : 'alt'}" href="#${x}" style="flex:1;margin:0;padding:9px 4px;text-align:center;text-decoration:none">${t}</a>`).join('')}</div>`;
+const rep = k => state.data && state.data.report[k];
+const SUP = { '有': ['有營收支撐', 'ok'], '普通': ['營收普通', ''], '沒有': ['沒有營收支撐', 'warn'] };
+const supTag = x => { const [t, c] = SUP[x] || [x, '']; return `<span class="tag ${c}">${esc(t)}</span>`; };
+const GR = { '另有故事': '', '成長來源不明': '', '已兌現': 'ok', '純但未兌現': 'gold', '未兌現': 'gold', '股價先跑': 'warn', '沾邊': '', '純度不明': '' };
+const li = l => (l || []).filter(Boolean).map(x => `<p class="msg" style="margin:6px 0">・${esc(x)}</p>`).join('');
+function pageRadar() {
+  const r = rep('R:radar'); if (!r) return header('題材雷達', updatedLine()) + segThemes('radar') + placeholder('題材雷達', '每個交易日晚上更新，還沒有資料。');
+  return header('題材雷達', '資料日 ' + esc(r.date)) + segThemes('radar') + (r.groups.length ? r.groups.map((g, i) => { const n = k => g.filter(x => x.sup === k).length;
+    return `<div class="card"><h3>第 ${i + 1} 群<span class="r">${g.length} 檔・${n('有')} 檔有營收支撐</span></h3><div class="cap" style="margin:0 0 6px">主要產業：${esc([...new Set(g.map(x => x.sector))].slice(0, 3).join('、'))}</div>
+      ${g.map(x => `<div class="list-item"><div style="display:flex"><b>${esc(x.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(x.sid)}</span><span class="${cls(x.r20)}" style="margin-left:auto">${sign(x.r20, 0)}</span></div><div style="margin-top:5px">${supTag(x.sup)}<span class="tag">營收年增 ${sign(x.yoy, 0)}</span>${x.high ? '<span class="tag ok">營收 12 個月新高</span>' : ''}</div></div>`).join('')}</div>`; }).join('') : '<div class="card"><div class="empty">今天沒有明顯一起動的股票群</div></div>')
+    + `<p class="cap" style="padding:0 4px 12px">右邊數字是近 20 天比 0050 多漲多少。程式用股價找出一起動的股票，不是買進名單：回測裡，直接買熱門題材股會輸 0050。</p>`;
+}
+function pageChains() {
+  const x = rep('C:index'); if (!x) return header('產業鏈', updatedLine()) + segThemes('chains') + placeholder('產業鏈', '研究中，完成一條就會出現一條。');
+  const s = x.score;
+  return header('產業鏈', `已研究 ${x.chains.length} 條`) + segThemes('chains') + `<div class="card"><h3>預測準不準</h3>${kv('已記錄', s.stocks + ' 檔')}${kv('已到期', s.done + ' 檔')}${s.done ? kv('方向答對', Math.round(s.hit * 100) + '%（歷史平均 ' + Math.round(s.hitBase * 100) + '%、只看去年基期 ' + Math.round((s.hitMech || 0) * 100) + '%）') : ''}<p class="cap">每檔都先寫下「3 個月後營收年增會不會更高」的機率，到期後對答案。${s.done ? '' : '第一批 2027 年 3 月到期。'}</p></div>
+    <div class="card"><h3>產業鏈<span class="r">還有 ${x.left} 條排隊</span></h3>${x.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div class="cap">${esc(c.summary)}</div>${c.ok.length ? `<div class="cap">已兌現：${esc(c.ok.join('、'))}</div>` : ''}${c.wait.length ? `<div class="cap">純但未兌現：${esc(c.wait.join('、'))}</div>` : ''}</a>`).join('')}</div>`;
+}
+const shareTxt = p => (p.share == null ? '占比查無' : Math.round(p.share) + '%' + (p.stype === '公司說法' ? '' : `（${p.stype}）`));
+function pageChain(id) {
+  const c = rep('C:' + id); if (!c) return header('產業鏈') + placeholder('找不到這條產業鏈', '按 ↻ 更新後再看');
+  const ord = ['已兌現', '純但未兌現', '未兌現', '股價先跑', '成長來源不明', '純度不明', '另有故事', '沾邊'], L = [...c.companies].sort((a, b) => ord.indexOf(a.grade) - ord.indexOf(b.grade) || (b.purity || 0) - (a.purity || 0));
+  const [h1, h2] = c.title.split(/[：（]/); return header(h1, `${esc(c.date)} 研究・營收到 ${esc(c.rev)}`) + `<div class="card"><h3>結論</h3>${h2 ? `<div class="cap" style="margin:0 0 6px">範圍：${esc(h2.replace('）', ''))}</div>` : ''}<p style="margin:0">${esc(c.summary)}</p></div>
+    ${c.confuse && c.confuse.length ? `<div class="card"><h3>容易搞混的地方</h3>${li(c.confuse)}</div>` : ''}
+    ${c.parts && c.parts.length ? `<div class="card"><h3>零件拆解</h3>${c.parts.map(p => `<details class="list-item"><summary><b>${esc(p.part)}</b><div class="cap">${esc(p.does)}</div></summary>${li(['升級影響：' + p.upgrade, '全球領先：' + p.leaders, '台廠：' + p.tw, '缺不缺：' + p.scarce])}</details>`).join('')}</div>` : ''}
+    <div class="card"><h3>公司<span class="r">點開看產品明細</span></h3>${L.map(x => `<details class="list-item"><summary><b>${esc(x.name)}</b> <span class="cap">${esc(x.sid)}</span><span class="tag ${GR[x.grade]}">${esc(x.grade)}</span><div class="cap">${esc(x.node)}・相關產品占營收 ${x.purity == null ? '查無' : (x.partial ? '至少 ' : '') + x.purity + '%'}</div><div class="cap">營收年增 ${sign(x.yoy, 0)}・近 60 天比 0050 <span class="${cls(x.r60)}">${sign(x.r60, 0)}</span></div></summary>
+      <div class="scroll"><table><tr><th>產品</th><th>用途</th><th>占營收</th></tr>${x.products.map(p => `<tr><td style="white-space:normal;text-align:left;min-width:130px">${p.theme ? '<b>' + esc(p.part) + '</b>' : esc(p.part)}<div class="cap">${esc(p.what)}</div></td><td style="white-space:normal;text-align:left">${esc(p.use)}</td><td style="white-space:normal">${esc(shareTxt(p))}</td></tr>`).join('')}</table></div>
+      ${li([x.why, x.driver ? '成長來源：' + x.driver : '', '競爭力：' + x.edge, '對手：' + x.rivals, '出貨時間：' + x.timing, '毛利率：' + x.margin])}${x.p_up == null ? '' : `<p class="cap">3 個月後營收年增更高的機率：研究 ${Math.round(x.p_up * 100)}%、歷史平均 ${x.base == null ? '—' : Math.round(x.base * 100) + '%'}。${esc(x.p_why)}</p>`}</details>`).join('')}<p class="cap">粗體產品＝主要用在這個題材。已兌現＝營收成長且由這題材帶動；另有故事＝有成長，但是別的產品帶動；純但未兌現＝占比高、營收還沒跟上；股價先跑＝營收沒跟上，股價 60 天已比 0050 多漲四成；沾邊＝占營收不到 10%。</p></div>
+    <div class="card"><h3>為什麼會受惠</h3>${li(c.logic)}</div><div class="card"><h3>需求證據</h3>${li(c.demand)}</div>
+    <div class="card"><h3>最關鍵的環節</h3>${li([c.bottleneck])}<div class="cap">誰受害</div>${li([c.losers])}</div>
+    <div class="card"><h3>最弱的地方</h3>${li(c.weak)}</div><div class="card"><h3>之後要盯什麼</h3>${li(c.signals)}</div>
+    ${c.fixes.length || c.checks.length ? `<div class="card"><h3>查核修正</h3>${li([...c.fixes, ...c.checks])}</div>` : ''}
+    <div class="card"><h3>來源</h3>${c.sources.filter(x => http(x.url)).map(x => `<a class="list-item" style="font-size:13px" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}<div class="cap">${esc(x.date)}</div></a>`).join('')}<p class="cap">AI 可能出錯，請點來源確認。不影響模擬單，也不是買進建議。</p></div>`;
+}
 function pageThemes() {
   const d = state.data, all = d ? Object.values(d.theme) : [];
-  if (!all.length) return header('族群', updatedLine()) + placeholder('族群', '還沒有資料');
+  if (!all.length) return header('族群', updatedLine()) + segThemes('themes') + placeholder('族群', '還沒有資料');
   all.sort((a, b) => (b.excess == null ? -999 : b.excess) - (a.excess == null ? -999 : a.excess));
   const maxAbs = Math.max(10, ...all.map(t => Math.abs(t.excess || 0)));
-  return header('族群', updatedLine()) + `<div class="card"><h3>族群熱度<span class="r">近 60 日相對 0050</span></h3>
+  return header('族群', updatedLine()) + segThemes('themes') + `<div class="card"><h3>族群熱度<span class="r">近 60 日相對 0050</span></h3>
     ${all.map(t => `<a class="list-item" href="#theme/${esc(t.id)}">
       <div style="display:flex;align-items:center"><b style="font-weight:600">${esc(t.name)}</b>${themeTags(t)}<span class="num ${cls(t.excess)}" style="margin-left:auto">${sign(t.excess)}</span></div>
       <div style="margin:6px 0 2px">${bar(t.excess, maxAbs)}</div>
@@ -361,7 +396,7 @@ async function unsubscribe() {
 
 /* ---------- 主畫面 ---------- */
 function tabs() {
-  const r = route(), on = k => (r === k || r.startsWith(k + '/') || (k === 'themes' && r.startsWith('theme/')) || (k === 'cards' && r.startsWith('card/')) ? 'on' : '');
+  const r = route(), on = k => (r === k || r.startsWith(k + '/') || (k === 'themes' && (r.startsWith('theme/') || r === 'radar' || r.startsWith('chain'))) || (k === 'cards' && r.startsWith('card/')) ? 'on' : '');
   return [['home', '◉', '總覽'], ['themes', '▤', '族群'], ['cards', '❏', '研究卡'], ['ledger', '≋', '模擬單'], ['reports', '☰', '報告']]
     .map(([k, i, t]) => `<a href="#${k}" class="${on(k)}"><b>${i}</b>${t}</a>`).join('');
 }
@@ -370,7 +405,7 @@ function render() {
   if (lock.locked) { nav.style.display = 'none'; app.innerHTML = pageLock(); bindLock(); return; }
   nav.style.display = ''; nav.innerHTML = tabs();
   const r = route();
-  app.innerHTML = r === 'settings' ? pageSettings() : r === 'themes' ? pageThemes() : r.startsWith('theme/') ? pageTheme(decodeURIComponent(r.slice(6)))
+  app.innerHTML = r === 'settings' ? pageSettings() : r === 'themes' ? pageThemes() : r === 'radar' ? pageRadar() : r === 'chains' ? pageChains() : r.startsWith('chain/') ? pageChain(r.slice(6)) : r.startsWith('theme/') ? pageTheme(decodeURIComponent(r.slice(6)))
     : r === 'cards' ? pageCards() : r.startsWith('card/') ? pageCard(decodeURIComponent(r.slice(5))) : r.startsWith('ledger') ? pageLedger(r.slice(7)) : r.startsWith('reports') ? pageReports(r.slice(8)) : pageHome();
   bindCommon();
   if (r === 'settings') bindSettings();
