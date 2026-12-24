@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.7.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -154,22 +154,26 @@ function pageRadar() {
       ${g.slice(0, 3).map(radarRow).join('')}${g.length > 3 ? `<details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看其他 ${g.length - 3} 檔 ▾</span><span class="m1">收起 ▴</span></summary>${g.slice(3).map(radarRow).join('')}</details>` : ''}</div>`; }).join('') : '<div class="card"><div class="empty">今天沒有明顯一起動的股票群</div></div>')
     + `<p class="cap" style="padding:0 4px 12px">例如 +101%，是近 20 個交易日的漲幅比 0050 多 101 個百分點，不是今天的漲幅。程式用股價找出一起動的股票，不是買進名單：回測裡，直接買熱門題材股會輸 0050。</p>`;
 }
+const updRow = u => `<div class="list-item"><div style="display:flex"><b>${esc(u.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(u.sid)}</span><span class="tag ${u.material ? 'gold' : ''}" style="margin-left:auto">${u.material ? '有變動' : '占比沒變'}</span></div><div class="cap">${esc(u.date)}・${esc(u.why)}・資料：${esc(u.asof)}</div>${li([...u.diff, ...u.note])}${u.outlook && u.outlook !== '查無' ? `<div class="cap">公司展望：${esc(u.outlook)}</div>` : ''}</div>`;
 function pageChains() {
   const x = rep('C:index'); if (!x) return header('產業鏈', updatedLine()) + segThemes('chains') + placeholder('產業鏈', '研究中，完成一條就會出現一條。');
   const s = x.score;
   return header('產業鏈', `已研究 ${x.chains.length} 條`) + segThemes('chains') + `<div class="card"><h3>預測準不準</h3>${kv('已記錄', s.stocks + ' 檔')}${kv('已到期', s.done + ' 檔')}${s.done ? kv('方向答對', Math.round(s.hit * 100) + '%（歷史平均 ' + Math.round(s.hitBase * 100) + '%、只看去年基期 ' + Math.round((s.hitMech || 0) * 100) + '%）') : ''}<p class="cap">每檔都先寫下「3 個月後營收年增會不會更高」的機率，到期後對答案。${s.done ? '' : '第一批 2027 年 3 月到期。'}</p></div>
+    <div class="card"><h3>產品庫核實<span class="r">共 ${x.kb || 0} 家</span></h3><p class="cap" style="margin:0 0 6px">每天看官方公告；有法說會、財報、股東會或重大消息，就重新核對產品占比。</p>${(x.recent || []).length ? x.recent.slice(0, 3).map(updRow).join('') + (x.recent.length > 3 ? `<details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看其他 ${x.recent.length - 3} 筆 ▾</span><span class="m1">收起 ▴</span></summary>${x.recent.slice(3).map(updRow).join('')}</details>` : '') : '<div class="msg">還沒有核實紀錄。</div>'}</div>
     <div class="card"><h3>產業鏈<span class="r">還有 ${x.left} 條排隊</span></h3>${x.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div class="cap">${esc(c.summary)}</div>${c.ok.length ? `<div class="cap">已兌現：${esc(c.ok.join('、'))}</div>` : ''}${c.wait.length ? `<div class="cap">純但未兌現：${esc(c.wait.join('、'))}</div>` : ''}</a>`).join('')}</div>`;
 }
-const shareTxt = p => (p.share == null ? '占比查無' : Math.round(p.share) + '%' + (!p.stype || p.stype === '公司說法' ? '' : `（${p.stype}）`));
+const pur = x => (x.cap ? `${x.purity ? x.purity + '%～' : '最多 '}${x.cap}%（含其他用途）` : x.purity == null ? '查無' : (x.partial ? '至少 ' : '') + x.purity + '%');
+const shareTxt = p => (p.share == null ? (p.cat ? `整類 ${Math.round(p.cat)}%` : '占比查無') : Math.round(p.share) + '%' + (!p.stype || p.stype === '公司說法' ? '' : `（${p.stype}）`));
 function pageChain(id) {
   const c = rep('C:' + id); if (!c) return header('產業鏈') + placeholder('找不到這條產業鏈', '按 ↻ 更新後再看');
   const ord = ['已兌現', '純但未兌現', '未兌現', '股價先跑', '成長來源不明', '純度不明', '另有故事', '沾邊'], L = [...c.companies].sort((a, b) => ord.indexOf(a.grade) - ord.indexOf(b.grade) || (b.purity || 0) - (a.purity || 0));
   const [h1, h2] = c.title.split(/[：（]/); return header(h1, `${esc(c.date)} 研究・營收到 ${esc(c.rev)}`) + `<div class="card"><h3>結論</h3>${h2 ? `<div class="cap" style="margin:0 0 6px">範圍：${esc(h2.replace('）', ''))}</div>` : ''}<p style="margin:0">${esc(c.summary)}</p></div>
+    ${c.updates && c.updates.length ? `<div class="card"><h3>研究後的更新</h3>${c.updates.slice(0, 5).map(updRow).join('')}</div>` : ''}
     ${c.confuse && c.confuse.length ? `<div class="card"><h3>容易搞混的地方</h3>${li(c.confuse)}</div>` : ''}
     ${c.parts && c.parts.length ? `<div class="card"><h3>零件拆解</h3>${c.parts.map(p => `<details class="list-item"><summary><b>${esc(p.part)}</b><div class="cap">${esc(p.does)}</div></summary>${li(['升級影響：' + p.upgrade, '全球領先：' + p.leaders, '台廠：' + p.tw, '缺不缺：' + p.scarce])}</details>`).join('')}</div>` : ''}
-    <div class="card"><h3>公司<span class="r">點開看產品明細</span></h3>${L.map(x => `<details class="list-item"><summary><b>${esc(x.name)}</b> <span class="cap">${esc(x.sid)}</span><span class="tag ${GR[x.grade]}">${esc(x.grade)}</span><div class="cap">${esc(x.node)}・相關產品占營收 ${x.purity == null ? '查無' : (x.partial ? '至少 ' : '') + x.purity + '%'}</div><div class="cap">營收年增 ${sign(x.yoy, 0)}・近 60 天比 0050 <span class="${cls(x.r60)}">${sign(x.r60, 0)}</span></div></summary>
+    <div class="card"><h3>公司<span class="r">點開看產品明細</span></h3>${L.map(x => `<details class="list-item"><summary><b>${esc(x.name)}</b> <span class="cap">${esc(x.sid)}</span><span class="tag ${GR[x.grade]}">${esc(x.grade)}</span><div class="cap">${esc(x.node)}・相關產品占營收 ${pur(x)}</div><div class="cap">營收年增 ${sign(x.yoy, 0)}・近 60 天比 0050 <span class="${cls(x.r60)}">${sign(x.r60, 0)}</span></div></summary>
       <div class="scroll"><table><tr><th>產品</th><th>用途</th><th>占營收</th></tr>${x.products.map(p => `<tr><td style="white-space:normal;text-align:left;min-width:130px">${p.theme ? '<b>' + esc(p.part) + '</b>' : esc(p.part)}<div class="cap">${esc(p.what)}</div></td><td style="white-space:normal;text-align:left">${esc(p.use)}</td><td style="white-space:normal">${esc(shareTxt(p))}</td></tr>`).join('')}</table></div>
-      ${li([x.why, x.driver ? '成長來源：' + x.driver : '', '競爭力：' + x.edge, '對手：' + x.rivals, '出貨時間：' + x.timing, '毛利率：' + x.margin])}${x.p_up == null ? '' : `<p class="cap">3 個月後營收年增更高的機率：研究 ${Math.round(x.p_up * 100)}%、歷史平均 ${x.base == null ? '—' : Math.round(x.base * 100) + '%'}。${esc(x.p_why)}</p>`}</details>`).join('')}<p class="cap">粗體產品＝主要用在這個題材。已兌現＝營收成長且由這題材帶動；另有故事＝有成長，但是別的產品帶動；純但未兌現＝占比高、營收還沒跟上；股價先跑＝營收沒跟上，股價 60 天已比 0050 多漲四成；沾邊＝占營收不到 10%。</p></div>
+      ${li([x.why, x.driver ? '成長來源：' + x.driver : '', '競爭力：' + x.edge, '對手：' + x.rivals, '出貨時間：' + x.timing, (x.gm || []).length ? '官方毛利率：' + x.gm.map(g => g[0] + ' ' + g[1] + '%').join('、') : '', '毛利率趨勢（AI 整理）：' + x.margin])}${x.p_up == null ? '' : `<p class="cap">3 個月後營收年增更高的機率：研究 ${Math.round(x.p_up * 100)}%、歷史平均 ${x.base == null ? '—' : Math.round(x.base * 100) + '%'}。${esc(x.p_why)}</p>`}</details>`).join('')}<p class="cap">粗體產品＝主要用在這個題材。已兌現＝營收成長且由這題材帶動；另有故事＝有成長，但是別的產品帶動；純但未兌現＝占比高、營收還沒跟上；股價先跑＝營收沒跟上，股價 60 天已比 0050 多漲四成；沾邊＝占營收不到 10%。</p></div>
     <div class="card"><h3>為什麼會受惠</h3>${li(c.logic)}</div><div class="card"><h3>需求證據</h3>${li(c.demand)}</div>
     <div class="card"><h3>最關鍵的環節</h3>${li([c.bottleneck])}<div class="cap">誰受害</div>${li([c.losers])}</div>
     <div class="card"><h3>最弱的地方</h3>${li(c.weak)}</div><div class="card"><h3>之後要盯什麼</h3>${li(c.signals)}</div>
