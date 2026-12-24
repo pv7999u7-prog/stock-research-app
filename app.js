@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -195,7 +195,7 @@ function ledgerCard(L, title = '台股模擬單 vs 0050') {
 }
 // 各帳戶與對照組，都從 100 開始
 function navChart(accts) {
-  const L = [...accts.map((a, i) => ({ n: a.name, c: ['#ffb74d', '#64b5f6', '#81c784'][i], v: a.nav })), { n: isUS() ? 'SPY' : '0050', c: '#9fb0c8', v: accts[0].bench }, ...(accts[0].bench2 ? [{ n: 'QQQ', c: '#ce93d8', v: accts[0].bench2 }] : [])]
+  const L = [...accts.map((a, i) => ({ n: a.name, c: ['#ffb74d', '#64b5f6', '#81c784', '#ff8a80'][i], v: a.nav })), { n: isUS() ? 'SPY' : '0050', c: '#9fb0c8', v: accts[0].bench }, ...(accts[0].bench2 ? [{ n: 'QQQ', c: '#ce93d8', v: accts[0].bench2 }] : [])]
     .map(l => ({ ...l, v: l.v.map(p => [p[0], p[1] / l.v[0][1] * 100]) }));
   const n = L[0].v.length;
   if (n < 2) return '<div class="empty">下個交易日收盤後開始有走勢</div>';
@@ -215,18 +215,19 @@ const RULES = {
   U1: '把台股「每月全換」搬到美股當對照：走勢占 2/3、季報占 1/3，月底換成前 10 名。用來驗證台股作法能不能照搬。',
   U2: '季報占 2/3（營收年增、加速、獲利驚喜），走勢占 1/3，分散持有 20 檔。每月檢查，掉出前 40 名才賣，換手低。',
   U3: '一半放 QQQ，一半用「財報成長」的選股。QQQ 偏離 50% 超過 5 個百分點才調回。',
+  U4: '只從 SPY、QQQ 成分股挑 15 檔當核心，成交越大的公司占越多，單一公司最多約 15%。新興成長公司最多占 20%：先買 1%，之後每份新財報仍達標才加到 2%、4%。新興公司要先過 AI 研究，利空或營收對不上就不買，「留意」的不加碼。',
 };
 function pageLedger(id) {
-  const all = state.data ? (isUS() ? ['US:U1', 'US:U2', 'US:U3'] : ['M', 'S', 'V']).map(k => state.data.nav[k]).filter(Boolean) : [];
+  const all = state.data ? (isUS() ? ['US:U1', 'US:U2', 'US:U3', 'US:U4'] : ['M', 'S', 'V']).map(k => state.data.nav[k]).filter(Boolean) : [];
   if (!all.length) return header('模擬單', mktLine()) + mktSwitch() + placeholder('模擬單', '還沒有資料，按 ↻ 更新');
   const cur = all.find(a => a.id === id) || all[0], b = (cur.bench[cur.bench.length - 1][1] / cur.bench[0][1] - 1) * 100, unit = isUS() ? ' 美元' : ' 元', pre = isUS() ? 'US:' : '';
   return header('模擬單', mktLine()) + mktSwitch() + `<div class="card"><h3>走勢</h3>${navChart(all)}</div>
-    <div style="display:flex;gap:8px;margin:0 0 12px">${all.map(a => `<a class="btn ${a === cur ? '' : 'alt'}" style="flex:1;text-align:center;text-decoration:none;margin:0" href="#ledger/${a.id}">${esc(a.name)}</a>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(${all.length === 4 ? 2 : all.length},1fr);gap:8px;margin:0 0 12px">${all.map(a => `<a class="btn ${a === cur ? '' : 'alt'}" style="flex:1;text-align:center;text-decoration:none;margin:0" href="#ledger/${a.id}">${esc(a.name)}</a>`).join('')}</div>
     <div class="card"><h3>${esc(cur.name)}</h3>${kv('累計報酬', sign(cur.ret), cls(cur.ret))}${kv(isUS() ? '比 SPY' : '比 0050', sign(cur.ret - b).replace('%', '') + ' 個百分點', cls(cur.ret - b))}${kv('最大跌幅', fmt(cur.mdd, 1) + '%')}
       ${kv('帳戶淨值', money(cur.value) + unit)}${kv('股票比例', fmt(cur.expo, 0) + '%')}${kv('累計交易成本', money(cur.cost) + unit)}${cur.tax == null ? '' : kv('累計配息預扣稅', money(cur.tax) + unit)}<p class="cap">${RULES[cur.id]}</p></div>
     ${cur.pending.length ? `<div class="card"><h3>下個交易日要調整</h3>${cur.pending.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${p.to > p.frm ? '買' : '賣'} ${esc(p.name)}</b><span style="margin-left:auto">${fmt(p.frm, 0)}% → ${fmt(p.to, 0)}%</span></div><div class="cap">${esc(p.why)}</div></a>`).join('')}</div>` : ''}
     ${cur.notes.length ? `<div class="card"><h3>目前狀況</h3>${cur.notes.map(n => `<div class="cap">・${esc(n)}</div>`).join('')}</div>` : ''}
-    <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.rank ? '第 ' + p.rank + ' 名' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
+    <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.em ? '新興公司' : p.rank ? '第 ' + p.rank + ' 名' : p.sid === 'QQQ' ? '核心' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}${p.em ? '・第 ' + p.em + '/3 階段' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
     <div class="card"><h3>交易紀錄<span class="r">共 ${cur.ntrades} 筆</span></h3>${cur.trades.length ? cur.trades.map(t => `<div class="list-item"><div style="display:flex"><b>${t.side} ${esc(t.name)}</b><span style="margin-left:auto">${isUS() ? fmt(t.q, 2) : money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${t.pnl > 0 ? '+' : ''}${money(t.pnl)}</span>`}</div></div>`).join('') : '<div class="msg">還沒有成交</div>'}</div>
     <p class="cap" style="padding:0 4px 12px">模擬單不會真的下單。${isUS() ? '每個帳戶 3 萬美元，比照 Firstrade：手續費 0、可買碎股，已扣賣出規費與買賣價差，配息扣 30% 稅後再投入。不含匯率變化與匯款費。' : '每個帳戶 100 萬，以收盤價成交，已扣手續費、證交稅與滑價；配息以再投入計算。'}</p>`;
 }
@@ -236,15 +237,15 @@ const VERD = { '正常': 'ok', '留意': 'gold', '利空': 'bad' };
 const yoyUS = (x, d = 1) => (x == null ? '—' : x >= 300 ? '逾 300%' : sign(x, d));
 function cardRow(c, i, a, rk = c.rank) {
   return `<a class="list-item" href="#card/${c.market === 'US' ? 'US:' : ''}${esc(c.sid)}"><div style="display:flex;align-items:center"><b>${rk ? rk + '. ' : ''}${esc(c.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(c.sid)}</span><span style="margin-left:auto;padding-left:8px;white-space:nowrap">${c.market === 'US' ? '營收 ' + yoyUS(c.yoy, 0) : c.score == null ? '出榜' : fmt(c.score, 0) + ' 分'}</span></div>
-    <div style="margin-top:5px">${stTag(c.state)}${c.news ? `<span class="tag ${VERD[c.news.verdict]}">查證：${esc(c.news.verdict)}${(c.news.doubts || []).length ? '・有疑慮' : ''}</span>` : ''}${c.held.length ? '<span class="tag">持有</span>' : ''}</div></a>`;
+    <div style="margin-top:5px">${stTag(c.state)}${c.news ? `<span class="tag ${VERD[c.news.verdict]}">查證：${esc(c.news.verdict)}${(c.news.doubts || []).length ? '・有疑慮' : ''}</span>` : ''}${c.em ? `<span class="tag ok">新興第 ${c.em}/3 階段</span>` : c.scout ? '<span class="tag">研究中，未買</span>' : ''}${c.held.length ? '<span class="tag">持有</span>' : ''}</div></a>`;
 }
 function pageCards() {
   const all = state.data ? Object.values(state.data.card).filter(inMkt) : [];
   if (!all.length) return header('研究卡', mktLine()) + mktSwitch() + placeholder('研究卡', '還沒有資料，按 ↻ 更新');
   const by = (a, b) => (a.rank || 999) - (b.rank || 999), top = all.filter(c => c.top).sort(by), rest = all.filter(c => !c.top).sort(by), st = state.data.snapshot.latest;
   if (isUS()) {
-    const f = all.filter(c => c.top2).sort((a, b) => (a.rank2 || 999) - (b.rank2 || 999)), o = all.filter(c => !c.top && !c.top2);
-    return header('研究卡', mktLine()) + mktSwitch() + `<div class="card"><h3>財報成長前 20<span class="r">同產業最多 6 檔</span></h3>${f.map((c, i, a) => cardRow(c, i, a, c.rank2)).join('')}</div>
+    const f = all.filter(c => c.top2).sort((a, b) => (a.rank2 || 999) - (b.rank2 || 999)), em = all.filter(c => c.em || c.scout), four = all.filter(c => c.top4 && !c.em).sort((a, b) => (a.rank4 || 999) - (b.rank4 || 999)), o = all.filter(c => !c.top && !c.top2 && !c.top4 && !c.em && !c.scout);
+    return header('研究卡', mktLine()) + mktSwitch() + `${em.length ? `<div class="card"><h3>新興成長公司<span class="r">先少買、研究過再加</span></h3>${em.map(c => cardRow(c, 0, 0, 0)).join('')}</div>` : ''}${four.length ? `<div class="card"><h3>成分股精選<span class="r">SPY＋QQQ 裡挑</span></h3>${four.map(c => cardRow(c, 0, 0, c.rank4)).join('')}</div>` : ''}<div class="card"><h3>財報成長前 20<span class="r">同產業最多 6 檔</span></h3>${f.map((c, i, a) => cardRow(c, i, a, c.rank2)).join('')}</div>
       <div class="card"><h3>動能前 10<span class="r">同產業最多 3 檔</span></h3>${top.map(c => cardRow(c)).join('')}</div>${o.length ? `<div class="card"><h3>持有但出榜</h3>${o.map(c => cardRow(c)).join('')}</div>` : ''}
       <p class="cap" style="padding:0 4px 12px">股票池：S&P 500 裡成交最熱門的 150 檔，排除近一年殖利率超過 2% 的。只查證要買進或變弱的股票。</p>`;
   }
@@ -257,13 +258,13 @@ function pageCard(id) {
   const c = state.data && state.data.card[id];
   if (!c) return header('研究卡') + placeholder('找不到這檔', '可能已經掉出前 10 名且沒有持有');
   const n = c.news, pct = (x, d = 1) => (x == null ? '—' : sign(x, d)), us = c.market === 'US';
-  return header(`${c.name} ${c.sid}`, us ? mktLine() : updatedLine()) + `<div class="card"><h3>${us ? `動能第 ${c.rank || '—'} 名・財報第 ${c.rank2 || '—'} 名` : c.rank ? '第 ' + c.rank + ' 名' : '不在排名內'}<span class="r">${c.score == null ? '' : fmt(c.score, 0) + ' 分'}</span></h3><div>${stTag(c.state)}</div>
-      ${kv('收盤', fmt(c.px, 2) + `（${pct(c.day)}）`, cls(c.day))}${kv('產業', esc(c.sector || '—'))}${kv('持有', c.held.length ? esc(c.held.join('、')) : '沒有')}</div>
+  return header(`${c.name} ${c.sid}`, us ? mktLine() : updatedLine()) + `<div class="card"><h3>${us ? (c.em ? `新興公司第 ${c.em}/3 階段` : c.scout ? '新興候選，未買' : c.rank4 && !c.rank2 ? `成分股精選第 ${c.rank4} 名` : `動能第 ${c.rank || '—'} 名・財報第 ${c.rank2 || '—'} 名`) : c.rank ? '第 ' + c.rank + ' 名' : '不在排名內'}<span class="r">${c.score == null ? '' : fmt(c.score, 0) + ' 分'}</span></h3><div>${stTag(c.state)}</div>
+      ${kv('收盤', fmt(c.px, 2) + `（${pct(c.day)}）`, cls(c.day))}${kv('產業', esc(c.sector || '—'))}${c.listed && (c.em || c.scout) ? kv('上市日', esc(c.listed)) : ''}${kv('持有', c.held.length ? esc(c.held.join('、')) : '沒有')}</div>
     <div class="card"><h3>技術面</h3>${kv('12-1 月動能', pct(c.mom, 0), cls(c.mom))}${kv('距 52 週高點', pct(c.near))}${kv('比 60 日線', pct(c.ma60), cls(c.ma60))}${kv(us ? '近 20 天（SPY）' : '近 20 天（0050）', `${pct(c.r20)}（${pct(c.r20b)}）`, cls(c.r20))}</div>
     ${us ? `<div class="card"><h3>基本面<span class="r">${c.filed ? 'SEC 申報 ' + esc(c.filed) : ''}</span></h3>${kv('季營收年增' + (c.qend ? `（到 ${esc(c.qend)}）` : ''), yoyUS(c.yoy), cls(c.yoy))}${kv('比前幾季', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('獲利驚喜', c.sue == null ? '—' : fmt(c.sue, 1), cls(c.sue))}${kv('近一年殖利率', c.yld == null ? '—' : fmt(c.yld, 2) + '%')}<p class="cap">獲利驚喜＝單季淨利比去年多賺的幅度，除以平常的波動；大於 1 算明顯變好，小於 0 是變差。</p></div>` : `<div class="card"><h3>基本面</h3>${kv('月營收年增', pct(c.yoy), cls(c.yoy))}${kv('近 3 月比近 12 月年增', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('同產業營收成長的公司', c.breadth == null ? '—' : fmt(c.breadth, 0) + '%')}</div>
     <div class="card"><h3>法人<span class="r">近 ${c.instDays} 日・張</span></h3>${kv('外資', c.fi == null ? '—' : (c.fi > 0 ? '+' : '') + money(c.fi), cls(c.fi))}${kv('投信', c.it == null ? '—' : (c.it > 0 ? '+' : '') + money(c.it), cls(c.it))}<p class="cap">只供參考，不計入總分。</p></div>`}
     <div class="card"><h3>AI 查證基本面${n ? `<span class="r">${esc(n.date)}</span>` : ''}</h3>${n ? `<div><span class="tag ${VERD[n.verdict]}">${esc(n.verdict)}</span></div><p>${esc(n.summary)}</p>${n.points.map(p => `<div class="cap">・${esc(p)}</div>`).join('')}${n.match === true ? '<p class="cap">✓ 查到的營收年增和官方資料一致</p>' : ''}${(n.doubts || []).length ? `<p class="msg" style="margin-top:10px">還有疑慮${n.round2 ? '（已追查第二輪）' : ''}</p>${n.doubts.map(p => `<div class="cap">・${esc(p)}</div>`).join('')}` : ''}
-      ${n.sources.filter(x => http(x.url)).map(x => `<a class="list-item" style="font-size:13px" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}<div class="cap">${esc(x.date)}</div></a>`).join('')}<p class="cap">AI 可能出錯，請點來源確認；不影響模擬單換股。</p>` : '<div class="msg">未更新。只查要買進或變弱的股票。</div>'}</div>`;
+      ${n.sources.filter(x => http(x.url)).map(x => `<a class="list-item" style="font-size:13px" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}<div class="cap">${esc(x.date)}</div></a>`).join('')}<p class="cap">AI 可能出錯，請點來源確認；${c.em || c.scout ? '新興公司要通過這項研究才會買進或加碼。' : '不影響模擬單換股。'}</p>` : '<div class="msg">未更新。只查要買進或變弱的股票。</div>'}</div>`;
 }
 /* ---------- 每週檢討 ---------- */
 const ppt = x => sign(x, 1).replace('%', '') + ' 點';
