@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -114,6 +114,13 @@ function themeRows(list) {
 }
 const placeholder = (title, text) => `<div class="card"><h3>${title}</h3><div class="empty">${text}</div></div>`;
 
+// 市場背景：沿用投資總覽早上查好的資料，不另外搜尋
+function marketCard() {
+  const m = rep('R:market'); if (!m) return '';
+  return `<div class="card"><h3>市場背景<span class="r">${esc(m.date)} 早上</span></h3>${m.ix.map(x => kv(esc(x.name), `${Number(x.v).toLocaleString()}（${sign(x.d)}）`, cls(x.d))).join('')}
+    <details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看新聞重點與行事曆 ▾</span><span class="m1">收起 ▴</span></summary>${[['國際', m.us], ['台股', m.tw], ['族群', m.sector], ['接下來', m.ahead]].filter(z => z[1].length).map(z => `<div class="cap" style="margin-top:10px">${z[0]}</div>${li(z[1])}`).join('')}</details>
+    <p class="cap">來自投資總覽的盤前報告，只供參考，不影響模擬單。</p></div>`;
+}
 /* ---------- 各頁 ---------- */
 function pageHome() {
   const d = state.data;
@@ -128,7 +135,7 @@ function pageHome() {
     : `<div class="light"><span class="dot" style="color:var(--sub);background:currentColor;opacity:.35"></span><div><div class="state-big" style="color:var(--sub)">建置中</div><div class="cap">大盤三態與警示旗標程式上線後顯示（階段 A4）</div></div></div>`;
   const all = Object.values(d.theme);
   return header('HK 研究', updatedLine()) +
-    `${snap.ledger ? ledgerCard(snap.ledger) : ''}${US_ON && d.snapshot.us ? ledgerCard(d.snapshot.us.ledger, '美股模擬單 vs SPY') : ''}<div class="card"><h3>台股大盤狀態</h3>${regime}</div>
+    `${snap.ledger ? ledgerCard(snap.ledger) : ''}${US_ON && d.snapshot.us ? ledgerCard(d.snapshot.us.ledger, '美股模擬單 vs SPY') : ''}<div class="card"><h3>台股大盤狀態</h3>${regime}</div>${marketCard()}
      <div class="card"><h3>族群熱度<span class="r">近 60 日相對 0050</span></h3>
        <div class="cap" style="margin:0 0 4px">最強</div>${themeRows(snap.themesTop.map(t => d.theme[t.id] || t))}
        <div class="cap" style="margin:10px 0 4px">最弱</div>${themeRows(snap.themesBottom.map(t => d.theme[t.id] || t))}
@@ -168,6 +175,7 @@ function pageStock(id) {
   return header(`${z.name} ${z.sid}`, esc(z.sector || '')) + `<div class="card"><h3>參考判斷</h3><div>${lkTags(id)}${z.hot ? '<span class="tag gold">正在熱門</span>' : ''}</div>${z.why.length ? z.why.map(w => `<p class="msg" style="margin:6px 0"><span class="${cls(w[0])}">${w[0] > 0 ? '＋' : w[0] < 0 ? '－' : '⚠️'}</span> ${esc(w[1])}</p>`).join('') : '<p class="msg">沒有特別好或特別差的地方</p>'}<p class="cap">不是買賣建議，不影響模擬單。</p></div>
     <div class="card"><h3>數字</h3>${kv('月營收年增', sign(z.yoy, 0), cls(z.yoy))}${kv('營收支撐', esc(z.sup))}${m ? kv('毛利率 ' + esc(m.q), m.v + '%' + (m.d == null ? '' : `（比去年 ${m.d > 0 ? '+' : ''}${m.d} 點）`), cls(m.d)) : ''}${kv('近 20 天比 0050', sign(z.r20, 0), cls(z.r20))}${kv('近 60 天比 0050', sign(z.r60, 0), cls(z.r60))}</div>
     <div class="card"><h3>產業鏈</h3>${z.chains.length ? z.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div style="margin-top:4px"><span class="tag ${GR[c.grade]}">${esc(c.grade)}</span><span class="cap">相關產品占營收 ${pur(c)}</span></div><div class="cap">成長來源：${esc(c.driver || '查無')}</div></a>`).join('') : '<div class="msg">還沒研究過。可以請 Claude 補做。</div>'}</div>
+    ${(z.news || []).length ? `<div class="card"><h3>近 7 天新聞</h3>${li(z.news)}<p class="cap">來自盤前報告與 Podcast 摘要，AI 整理，可能有錯。</p></div>` : ''}
     ${state.data.card[id] ? `<a class="btn alt" href="#card/${esc(id)}" style="text-align:center;text-decoration:none">看研究卡</a>` : ''}`;
 }
 const radarRow = x => `<a class="list-item" href="#stock/${esc(x.sid)}"><div style="display:flex"><b>${esc(x.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(x.sid)}</span><span class="${cls(x.r20)}" style="margin-left:auto">${sign(x.r20, 0)}</span></div><div style="margin-top:5px">${supTag(x.sup)}<span class="tag">營收年增 ${sign(x.yoy, 0)}</span>${x.high ? '<span class="tag ok">營收 12 個月新高</span>' : ''}</div><div style="margin-top:4px">${lkTags(x.sid)}</div></a>`;
