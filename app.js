@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -188,12 +188,17 @@ function pageRadar() {
     + `<p class="cap" style="padding:0 4px 12px">例如 +101%，是近 20 個交易日的漲幅比 0050 多 101 個百分點，不是今天的漲幅。程式用股價找出一起動的股票，不是買進名單：回測裡，直接買熱門題材股會輸 0050。</p>`;
 }
 const updRow = u => `<div class="list-item"><div style="display:flex"><b>${esc(u.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(u.sid)}</span><span class="tag ${u.material ? 'gold' : ''}" style="margin-left:auto">${u.material ? '有變動' : '占比沒變'}</span></div><div class="cap">${esc(u.date)}・${esc(u.why)}・資料：${esc(u.asof)}</div>${li([...u.diff, ...u.note])}${u.outlook && u.outlook !== '查無' ? `<div class="cap">公司展望：${esc(u.outlook)}</div>` : ''}</div>`;
+function maintCard() {
+  const m = rep('R:maint'); if (!m) return '';
+  const row = z => `<a class="list-item" href="#stock/${esc(z.sid)}"><b>${esc(z.name)}</b><span class="cap" style="margin-left:8px">${esc(z.frm)} → ${esc(z.to)}</span><div class="cap">${esc(z.chain.split(/[：（]/)[0])}・營收年增 ${sign(z.yoy, 0)}${z.gm == null ? '' : `・毛利率比去年 ${z.gm > 0 ? '+' : ''}${z.gm} 點`}</div></a>`;
+  return `<div class="card"><h3>每週檢驗<span class="r">${esc(m.date)}</span></h3><p class="msg">檢查 ${m.chains} 條，${m.nchg ? `${m.nchg} 家的分級和研究時不同` : '分級都沒有改變'}。${m.did ? `這週更新：${esc(m.did.split(/[：（]/)[0])}` : '都還新，這週沒有重做。'}</p>${m.changes.length ? more(m.changes, row, 3) : ''}<p class="cap">每週日用最新營收、股價和毛利率重看一次；最需要更新的那條才請 AI 重做。</p></div>`;
+}
 function pageChains() {
   const x = rep('C:index'); if (!x) return header('產業鏈', updatedLine()) + segThemes('chains') + placeholder('產業鏈', '研究中，完成一條就會出現一條。');
   const s = x.score;
   return header('產業鏈', `已研究 ${x.chains.length} 條`) + segThemes('chains') + `<div class="card"><h3>預測準不準</h3>${kv('已記錄', s.stocks + ' 檔')}${kv('已到期', s.done + ' 檔')}${s.done ? kv('方向答對', Math.round(s.hit * 100) + '%（歷史平均 ' + Math.round(s.hitBase * 100) + '%、只看去年基期 ' + Math.round((s.hitMech || 0) * 100) + '%）') : ''}<p class="cap">每檔都先寫下「3 個月後營收年增會不會更高」的機率，到期後對答案。${s.done ? '' : '第一批 2027 年 3 月到期。'}</p></div>
     <div class="card"><h3>產品庫核實<span class="r">共 ${x.kb || 0} 家</span></h3><p class="cap" style="margin:0 0 6px">每天看官方公告；有法說會、財報、股東會或重大消息，就重新核對產品占比。</p>${(x.recent || []).length ? x.recent.slice(0, 3).map(updRow).join('') + (x.recent.length > 3 ? `<details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看其他 ${x.recent.length - 3} 筆 ▾</span><span class="m1">收起 ▴</span></summary>${x.recent.slice(3).map(updRow).join('')}</details>` : '') : '<div class="msg">還沒有核實紀錄。</div>'}</div>
-    <div class="card"><h3>產業鏈<span class="r">還有 ${x.left} 條排隊</span></h3>${x.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div class="cap">${esc(c.summary)}</div>${c.ok.length ? `<div class="cap">已兌現：${esc(c.ok.join('、'))}</div>` : ''}${c.wait.length ? `<div class="cap">純但未兌現：${esc(c.wait.join('、'))}</div>` : ''}</a>`).join('')}</div>`;
+    ${maintCard()}<div class="card"><h3>產業鏈<span class="r">${x.left ? `還有 ${x.left} 條排隊` : '清單已做完'}</span></h3>${x.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div class="cap">${esc(c.summary)}</div>${c.ok.length ? `<div class="cap">已兌現：${esc(c.ok.join('、'))}</div>` : ''}${c.wait.length ? `<div class="cap">純但未兌現：${esc(c.wait.join('、'))}</div>` : ''}</a>`).join('')}</div>`;
 }
 const pur = x => (x.cap ? `${x.purity ? x.purity + '%～' : '最多 '}${x.cap}%（含其他用途）` : x.purity == null ? '查無' : (x.partial ? '至少 ' : '') + x.purity + '%');
 const shareTxt = p => (p.share == null ? (p.cat ? `整類 ${Math.round(p.cat)}%` : '占比查無') : Math.round(p.share) + '%' + (!p.stype || p.stype === '公司說法' ? '' : `（${p.stype}）`));
