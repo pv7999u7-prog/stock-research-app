@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.7.3';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -173,7 +173,7 @@ function pageChain(id) {
     ${c.parts && c.parts.length ? `<div class="card"><h3>零件拆解</h3>${c.parts.map(p => `<details class="list-item"><summary><b>${esc(p.part)}</b><div class="cap">${esc(p.does)}</div></summary>${li(['升級影響：' + p.upgrade, '全球領先：' + p.leaders, '台廠：' + p.tw, '缺不缺：' + p.scarce])}</details>`).join('')}</div>` : ''}
     <div class="card"><h3>公司<span class="r">點開看產品明細</span></h3>${L.map(x => `<details class="list-item"><summary><b>${esc(x.name)}</b> <span class="cap">${esc(x.sid)}</span><span class="tag ${GR[x.grade]}">${esc(x.grade)}</span><div class="cap">${esc(x.node)}・相關產品占營收 ${pur(x)}</div><div class="cap">營收年增 ${sign(x.yoy, 0)}・近 60 天比 0050 <span class="${cls(x.r60)}">${sign(x.r60, 0)}</span></div></summary>
       <div class="scroll"><table><tr><th>產品</th><th>用途</th><th>占營收</th></tr>${x.products.map(p => `<tr><td style="white-space:normal;text-align:left;min-width:130px">${p.theme ? '<b>' + esc(p.part) + '</b>' : esc(p.part)}<div class="cap">${esc(p.what)}</div></td><td style="white-space:normal;text-align:left">${esc(p.use)}</td><td style="white-space:normal">${esc(shareTxt(p))}</td></tr>`).join('')}</table></div>
-      ${li([x.why, x.driver ? '成長來源：' + x.driver : '', '競爭力：' + x.edge, '對手：' + x.rivals, '出貨時間：' + x.timing, (x.gm || []).length ? '官方毛利率：' + x.gm.map(g => g[0] + ' ' + g[1] + '%').join('、') : '', '毛利率趨勢（AI 整理）：' + x.margin])}${x.p_up == null ? '' : `<p class="cap">3 個月後營收年增更高的機率：研究 ${Math.round(x.p_up * 100)}%、歷史平均 ${x.base == null ? '—' : Math.round(x.base * 100) + '%'}。${esc(x.p_why)}</p>`}</details>`).join('')}<p class="cap">粗體產品＝主要用在這個題材。已兌現＝營收成長且由這題材帶動；成長放緩＝由這題材帶動、還在成長，但比過去一年平均慢；另有故事＝有成長，但是別的產品帶動；純但未兌現＝占比高、營收還沒跟上；股價先跑＝營收沒跟上，股價 60 天已比 0050 多漲四成；營收衰退＝做這個題材，但營收正在減少；沾邊＝占營收不到 10%。</p></div>
+      ${li([x.why, x.driver ? '成長來源：' + x.driver : '', '競爭力：' + x.edge, '對手：' + x.rivals, '出貨時間：' + x.timing, (x.gm || []).length ? '官方單季毛利率：' + x.gm.map(g => g[0].slice(2) + ' ' + g[1] + '%').join('、') : '', '毛利率趨勢（AI 整理）：' + x.margin])}${x.p_up == null ? '' : `<p class="cap">3 個月後營收年增更高的機率：研究 ${Math.round(x.p_up * 100)}%、歷史平均 ${x.base == null ? '—' : Math.round(x.base * 100) + '%'}。${esc(x.p_why)}</p>`}</details>`).join('')}<p class="cap">粗體產品＝主要用在這個題材。已兌現＝營收成長且由這題材帶動；成長放緩＝由這題材帶動、還在成長，但比過去一年平均慢；另有故事＝有成長，但是別的產品帶動；純但未兌現＝占比高、營收還沒跟上；股價先跑＝營收沒跟上，股價 60 天已比 0050 多漲四成；營收衰退＝做這個題材，但營收正在減少；沾邊＝占營收不到 10%。</p></div>
     <div class="card"><h3>為什麼會受惠</h3>${li(c.logic)}</div><div class="card"><h3>需求證據</h3>${li(c.demand)}</div>
     <div class="card"><h3>最關鍵的環節</h3>${li([c.bottleneck])}<div class="cap">誰受害</div>${li([c.losers])}</div>
     <div class="card"><h3>最弱的地方</h3>${li(c.weak)}</div><div class="card"><h3>之後要盯什麼</h3>${li(c.signals)}</div>
