@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.8.2';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -149,7 +149,7 @@ const OP = { '加分': 'ok', '中性': '', '留意': 'warn' }, LB = { '題材帶
 const lk = sid => { const o = rep('R:link'); return o && o.stocks[sid]; };
 const lkTags = sid => { const z = lk(sid); return z ? `<span class="tag ${OP[z.op]}">參考：${esc(z.op)}</span><span class="tag ${LB[z.lab] || ''}">產業鏈：${esc(z.lab)}</span>` : ''; };
 const more = (l, f, n = 5) => l.slice(0, n).map(f).join('') + (l.length > n ? `<details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看其他 ${l.length - n} 檔 ▾</span><span class="m1">收起 ▴</span></summary>${l.slice(n).map(f).join('')}</details>` : '');
-const lkRow = z => `<a class="list-item" href="#stock/${esc(z.sid)}"><div style="display:flex"><b>${esc(z.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(z.sid)}</span><span class="cap" style="margin:0 0 0 auto">營收年增 ${sign(z.yoy, 0)}</span></div><div style="margin-top:5px">${lkTags(z.sid)}</div>${z.why.filter(w => w[0] < 0).map(w => `<div class="cap">▼ ${esc(w[1])}</div>`).join('')}</a>`;
+const lkRow = z => `<a class="list-item" href="#stock/${esc(z.sid)}"><div style="display:flex"><b>${esc(z.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(z.sid)}</span><span class="cap" style="margin:0 0 0 auto">營收年增 ${sign(z.yoy, 0)}</span></div><div style="margin-top:5px">${lkTags(z.sid)}</div>${z.why.filter(w => w[0] <= 0).map(w => `<div class="cap">${w[0] < 0 ? '▼' : '⚠️'} ${esc(w[1])}</div>`).join('')}</a>`;
 function pageRef() {
   const o = rep('R:link'); if (!o) return header('綜合參考', updatedLine()) + segThemes('ref') + placeholder('綜合參考', '每個交易日晚上更新，還沒有資料。');
   const S = o.stocks, get = l => l.map(s => S[s]).filter(Boolean), own = get([...new Set(o.ports.flatMap(a => a.hold))]), buy = get([...new Set(o.ports.flatMap(a => a.buy))]), hot = get(o.hot), by = (a, b) => a.pts - b.pts, s = o.score || {};
@@ -165,7 +165,7 @@ function pageRef() {
 function pageStock(id) {
   const z = lk(id); if (!z) return header('綜合參考') + placeholder('沒有這檔的資料', '只整理研究過、熱門或模擬單裡的股票');
   const m = z.gm;
-  return header(`${z.name} ${z.sid}`, esc(z.sector || '')) + `<div class="card"><h3>參考判斷</h3><div>${lkTags(id)}${z.hot ? '<span class="tag gold">正在熱門</span>' : ''}</div>${z.why.length ? z.why.map(w => `<p class="msg" style="margin:6px 0"><span class="${w[0] > 0 ? 'up' : 'down'}">${w[0] > 0 ? '＋' : '－'}</span> ${esc(w[1])}</p>`).join('') : '<p class="msg">沒有特別好或特別差的地方</p>'}<p class="cap">不是買賣建議，不影響模擬單。</p></div>
+  return header(`${z.name} ${z.sid}`, esc(z.sector || '')) + `<div class="card"><h3>參考判斷</h3><div>${lkTags(id)}${z.hot ? '<span class="tag gold">正在熱門</span>' : ''}</div>${z.why.length ? z.why.map(w => `<p class="msg" style="margin:6px 0"><span class="${cls(w[0])}">${w[0] > 0 ? '＋' : w[0] < 0 ? '－' : '⚠️'}</span> ${esc(w[1])}</p>`).join('') : '<p class="msg">沒有特別好或特別差的地方</p>'}<p class="cap">不是買賣建議，不影響模擬單。</p></div>
     <div class="card"><h3>數字</h3>${kv('月營收年增', sign(z.yoy, 0), cls(z.yoy))}${kv('營收支撐', esc(z.sup))}${m ? kv('毛利率 ' + esc(m.q), m.v + '%' + (m.d == null ? '' : `（比去年 ${m.d > 0 ? '+' : ''}${m.d} 點）`), cls(m.d)) : ''}${kv('近 20 天比 0050', sign(z.r20, 0), cls(z.r20))}${kv('近 60 天比 0050', sign(z.r60, 0), cls(z.r60))}</div>
     <div class="card"><h3>產業鏈</h3>${z.chains.length ? z.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div style="margin-top:4px"><span class="tag ${GR[c.grade]}">${esc(c.grade)}</span><span class="cap">相關產品占營收 ${pur(c)}</span></div><div class="cap">成長來源：${esc(c.driver || '查無')}</div></a>`).join('') : '<div class="msg">還沒研究過。可以請 Claude 補做。</div>'}</div>
     ${state.data.card[id] ? `<a class="btn alt" href="#card/${esc(id)}" style="text-align:center;text-decoration:none">看研究卡</a>` : ''}`;
@@ -326,7 +326,7 @@ function pageCard(id) {
   const n = c.news, pct = (x, d = 1) => (x == null ? '—' : sign(x, d)), us = c.market === 'US';
   return header(`${c.name} ${c.sid}`, us ? mktLine() : updatedLine()) + `<div class="card"><h3>${us ? (c.em ? `新興公司第 ${c.em}/3 階段` : c.scout ? '新興候選，未買' : c.rank4 && !c.rank2 ? `成分股精選第 ${c.rank4} 名` : `動能第 ${c.rank || '—'} 名・財報第 ${c.rank2 || '—'} 名`) : c.rank ? '第 ' + c.rank + ' 名' : '不在排名內'}<span class="r">${c.score == null ? '' : fmt(c.score, 0) + ' 分'}</span></h3><div>${stTag(c.state)}</div>
       ${kv('收盤', fmt(c.px, 2) + `（${pct(c.day)}）`, cls(c.day))}${kv('產業', esc(c.sector || '—'))}${c.listed && (c.em || c.scout) ? kv('上市日', esc(c.listed)) : ''}${kv('持有', c.held.length ? esc(c.held.join('、')) : '沒有')}</div>
-    ${!us && lk(id) ? `<div class="card"><h3>綜合參考</h3><div>${lkTags(id)}</div>${lk(id).why.map(w => `<div class="cap">${w[0] > 0 ? '＋' : '－'} ${esc(w[1])}</div>`).join('')}<a class="btn alt" href="#stock/${esc(id)}" style="text-align:center;text-decoration:none">看產業鏈與產品</a></div>` : ''}
+    ${!us && lk(id) ? `<div class="card"><h3>綜合參考</h3><div>${lkTags(id)}</div>${lk(id).why.map(w => `<div class="cap">${w[0] > 0 ? '＋' : w[0] < 0 ? '－' : '⚠️'} ${esc(w[1])}</div>`).join('')}<a class="btn alt" href="#stock/${esc(id)}" style="text-align:center;text-decoration:none">看產業鏈與產品</a></div>` : ''}
     <div class="card"><h3>技術面</h3>${kv('12-1 月動能', pct(c.mom, 0), cls(c.mom))}${kv('距 52 週高點', pct(c.near))}${kv('比 60 日線', pct(c.ma60), cls(c.ma60))}${kv(us ? '近 20 天（SPY）' : '近 20 天（0050）', `${pct(c.r20)}（${pct(c.r20b)}）`, cls(c.r20))}</div>
     ${us ? `<div class="card"><h3>基本面<span class="r">${c.filed ? 'SEC 申報 ' + esc(c.filed) : ''}</span></h3>${kv('季營收年增' + (c.qend ? `（到 ${esc(c.qend)}）` : ''), yoyUS(c.yoy), cls(c.yoy))}${kv('比前幾季', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('獲利驚喜', c.sue == null ? '—' : fmt(c.sue, 1), cls(c.sue))}${kv('近一年殖利率', c.yld == null ? '—' : fmt(c.yld, 2) + '%')}<p class="cap">獲利驚喜＝單季淨利比去年多賺的幅度，除以平常的波動；大於 1 算明顯變好，小於 0 是變差。</p></div>` : `<div class="card"><h3>基本面</h3>${kv('月營收年增', pct(c.yoy), cls(c.yoy))}${kv('近 3 月比近 12 月年增', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('同產業營收成長的公司', c.breadth == null ? '—' : fmt(c.breadth, 0) + '%')}</div>
     <div class="card"><h3>法人<span class="r">近 ${c.instDays} 日・張</span></h3>${kv('外資', c.fi == null ? '—' : (c.fi > 0 ? '+' : '') + money(c.fi), cls(c.fi))}${kv('投信', c.it == null ? '—' : (c.it > 0 ? '+' : '') + money(c.it), cls(c.it))}<p class="cap">只供參考，不計入總分。</p></div>`}
