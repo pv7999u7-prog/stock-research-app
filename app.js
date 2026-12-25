@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.12.1';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -191,7 +191,7 @@ const updRow = u => `<div class="list-item"><div style="display:flex"><b>${esc(u
 function maintCard() {
   const m = rep('R:maint'); if (!m) return '';
   const row = z => `<a class="list-item" href="#stock/${esc(z.sid)}"><b>${esc(z.name)}</b><span class="cap" style="margin-left:8px">${esc(z.frm)} → ${esc(z.to)}</span><div class="cap">${esc(z.chain.split(/[：（]/)[0])}・營收年增 ${sign(z.yoy, 0)}${z.gm == null ? '' : `・毛利率比去年 ${z.gm > 0 ? '+' : ''}${z.gm} 點`}</div></a>`;
-  return `<div class="card"><h3>每週檢驗<span class="r">${esc(m.date)}</span></h3><p class="msg">檢查 ${m.chains} 條，${m.nchg ? `${m.nchg} 家的分級和研究時不同` : '分級都沒有改變'}。${m.did ? `這週更新：${esc(m.did.split(/[：（]/)[0])}` : '都還新，這週沒有重做。'}</p>${m.changes.length ? more(m.changes, row, 3) : ''}<p class="cap">每週日用最新營收、股價和毛利率重看一次；最需要更新的那條才請 AI 重做。</p></div>`;
+  return `<div class="card"><h3>每週檢驗<span class="r">${esc(m.date)}</span></h3><p class="msg">檢查 ${m.chains} 條，${m.nchg ? `${m.nchg} 家的分級和研究時不同` : '分級都沒有改變'}。${m.did ? `這週更新：${esc(m.did.split(/[：（]/)[0])}` : '都還新，這週沒有重做。'}</p>${m.top ? `<p class="msg">市值前 100 大：${m.top.inn.length || m.top.out.length ? `新進 ${esc(m.top.inn.join('、') || '無')}；掉出 ${esc(m.top.out.join('、') || '無')}` : '沒有變動'}</p>${li(m.top.note)}${m.top.wait.length ? `<div class="cap">觀察中（連續 2 週在榜才研究）：${esc(m.top.wait.join('、'))}</div>` : ''}` : ''}${m.changes.length ? more(m.changes, row, 3) : ''}<p class="cap">每週日用最新營收、股價和毛利率重看一次；最需要更新的那條才請 AI 重做。</p></div>`;
 }
 function pageChains() {
   const x = rep('C:index'); if (!x) return header('產業鏈', updatedLine()) + segThemes('chains') + placeholder('產業鏈', '研究中，完成一條就會出現一條。');
