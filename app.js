@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.12.1';
+const APP_VERSION = '1.13.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -290,10 +290,10 @@ function navChart(accts) {
     <div class="cap">${L.map(l => `<span style="color:${l.c}">━</span> ${esc(l.n)}`).join('　')}・起點＝100</div>`;
 }
 const RULES = {
-  M: '每月底用總分選前 10 名（同產業最多 3 檔），下個交易日收盤全部換成等權。',
-  S: '每 5 個交易日檢查一次。持股掉出前 10、近 20 天沒贏 0050，而且有股票分數高 10 分以上，才先轉 1/3；隔 10 個交易日再看，還成立就再轉 1/3。基本面和走勢都弱就全部賣出；被大盤拖累的先觀望。',
-  V: '選股和換股時間跟每月全換一樣，但這 10 檔近 60 天波動太大時就少買：波動 40% 只買 50%，其餘留現金；波動低於 20% 就買滿，不借錢。',
-  R: '換股時間和每月全換一樣，只換選法：先取原總分前 20 名，再用決策分數選前 10 名（同產業最多 3 檔）。技術面 37、基本面 23、產業鏈 30、雷達 10。成長靠漲價、毛利率又比去年低的，產業鏈分數減半。',
+  M: '資金分 4 份，分別在月底、每月第 5、10、15 個交易日換股。輪到的那一份用總分選前 10 名（同產業最多 3 檔），下個交易日收盤全部換成等權。每份仍是每月換一次，只是不把運氣押在同一天。',
+  S: '每 5 個交易日檢查一次。持股掉出前 10、近 20 天沒贏 0050，而且有股票分數高 10 分以上，才先轉 1/3；隔 10 個交易日再看，還成立就再轉 1/3。基本面和走勢都弱就全部賣出；被大盤拖累的先觀望。單檔超過 20% 就減到 15%。',
+  V: '選股和換股時間跟每月全換一樣（也分 4 份），但這 10 檔近 60 天波動太大時就少買：波動 40% 只買 50%，其餘留現金；波動低於 20% 就買滿，不借錢。',
+  R: '換股時間和每月全換一樣，只換選法：先取原總分前 20 名，再用決策分數選前 10 名（同產業最多 3 檔）。技術面 37、基本面 23、產業鏈 30、雷達 10；技術面和基本面用這 20 檔內的名次計分。成長靠漲價、毛利率又比去年低的，產業鏈分數減半。',
   U1: '把台股「每月全換」搬到美股當對照：走勢占 2/3、季報占 1/3，月底換成前 10 名。用來驗證台股作法能不能照搬。',
   U2: '季報占 2/3（營收年增、加速、獲利驚喜），走勢占 1/3，分散持有 20 檔。每月檢查，掉出前 40 名才賣，換手低。',
   U3: '一半放 QQQ，一半用「財報成長」的選股。QQQ 偏離 50% 超過 5 個百分點才調回。',
@@ -308,7 +308,7 @@ function pageLedger(id) {
     <div class="card"><h3>${esc(cur.name)}</h3>${kv('累計報酬', sign(cur.ret), cls(cur.ret))}${kv(isUS() ? '比 SPY' : '比 0050', sign(cur.ret - b).replace('%', '') + ' 個百分點', cls(cur.ret - b))}${kv('最大跌幅', fmt(cur.mdd, 1) + '%')}
       ${kv('帳戶淨值', money(cur.value) + unit)}${kv('股票比例', fmt(cur.expo, 0) + '%')}${kv('累計交易成本', money(cur.cost) + unit)}${cur.tax == null ? '' : kv('累計配息預扣稅', money(cur.tax) + unit)}<p class="cap">${RULES[cur.id]}</p></div>
     ${cur.pending.length ? `<div class="card"><h3>下個交易日要調整</h3>${cur.pending.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${p.to > p.frm ? '買' : '賣'} ${esc(p.name)}</b><span style="margin-left:auto">${fmt(p.frm, 0)}% → ${fmt(p.to, 0)}%</span></div><div class="cap">${esc(p.why)}</div></a>`).join('')}</div>` : ''}
-    ${cur.fork ? `<div class="card"><h3>決策分數<span class="r">${cur.picks ? esc(cur.picks.date.slice(5)) + ' 試算' : ''}</span></h3><p class="cap">從 ${esc(cur.fork)} 的每月全換複製而來，月底第一次用自己的選法；之後兩者的差距，就是雷達和產業鏈有沒有幫助。</p>${cur.picks ? `<div class="scroll"><table><tr><th>股票</th><th>總分</th><th>技術</th><th>基本</th><th>產業鏈</th><th>雷達</th></tr>${cur.picks.rows.map(z => `<tr><td><a href="#stock/${esc(z.sid)}" style="color:${z.pick ? 'var(--tint)' : 'var(--sub)'}">${z.pick ? '✓ ' : ''}${esc(z.name)}</a></td><td>${fmt(z.pts, 0)}</td>${z.parts.map(x => `<td>${fmt(x, 0)}</td>`).join('')}</tr>`).join('')}</table></div><p class="cap">✓＝今天選股的話會買。分數夠但沒有 ✓，是同產業已滿 3 檔。每天試算，只有月底才真的換股。</p>` : '<p class="msg">參考資料還沒更新</p>'}</div>` : ''}
+    ${cur.fork ? `<div class="card"><h3>決策分數<span class="r">${cur.picks ? esc(cur.picks.date.slice(5)) + ' 試算' : ''}</span></h3><p class="cap">從 ${esc(cur.fork)} 的每月全換複製而來，12/31 起四份輪流用自己的選法；之後兩者的差距，就是雷達和產業鏈有沒有幫助。</p>${cur.picks ? `<div class="scroll"><table><tr><th>股票</th><th>總分</th><th>技術</th><th>基本</th><th>產業鏈</th><th>雷達</th></tr>${cur.picks.rows.map(z => `<tr><td><a href="#stock/${esc(z.sid)}" style="color:${z.pick ? 'var(--tint)' : 'var(--sub)'}">${z.pick ? '✓ ' : ''}${esc(z.name)}</a></td><td>${fmt(z.pts, 0)}</td>${z.parts.map(x => `<td>${fmt(x, 0)}</td>`).join('')}</tr>`).join('')}</table></div><p class="cap">✓＝今天選股的話會買。分數夠但沒有 ✓，是同產業已滿 3 檔。每天試算，輪到換股的那一份才會真的買賣。</p>` : '<p class="msg">參考資料還沒更新</p>'}</div>` : ''}
     ${cur.notes.length ? `<div class="card"><h3>目前狀況</h3>${cur.notes.map(n => `<div class="cap">・${esc(n)}</div>`).join('')}</div>` : ''}
     <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.em ? '新興公司' : p.rank ? '第 ' + p.rank + ' 名' : p.sid === 'QQQ' ? '核心' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}${p.em ? '・第 ' + p.em + '/3 階段' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}${isUS() ? '' : lkTags(p.sid)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
     <div class="card"><h3>交易紀錄<span class="r">共 ${cur.ntrades} 筆</span></h3>${cur.trades.length ? cur.trades.map(t => `<div class="list-item"><div style="display:flex"><b>${t.side} ${esc(t.name)}</b><span style="margin-left:auto">${isUS() ? fmt(t.q, 2) : money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${t.pnl > 0 ? '+' : ''}${money(t.pnl)}</span>`}</div></div>`).join('') : '<div class="msg">還沒有成交</div>'}</div>
