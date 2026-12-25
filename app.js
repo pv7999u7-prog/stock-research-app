@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -128,7 +128,7 @@ function pageHome() {
     : `<div class="light"><span class="dot" style="color:var(--sub);background:currentColor;opacity:.35"></span><div><div class="state-big" style="color:var(--sub)">建置中</div><div class="cap">大盤三態與警示旗標程式上線後顯示（階段 A4）</div></div></div>`;
   const all = Object.values(d.theme);
   return header('HK 研究', updatedLine()) +
-    `${snap.ledger ? ledgerCard(snap.ledger) : ''}${d.snapshot.us ? ledgerCard(d.snapshot.us.ledger, '美股模擬單 vs SPY') : ''}<div class="card"><h3>台股大盤狀態</h3>${regime}</div>
+    `${snap.ledger ? ledgerCard(snap.ledger) : ''}${US_ON && d.snapshot.us ? ledgerCard(d.snapshot.us.ledger, '美股模擬單 vs SPY') : ''}<div class="card"><h3>台股大盤狀態</h3>${regime}</div>
      <div class="card"><h3>族群熱度<span class="r">近 60 日相對 0050</span></h3>
        <div class="cap" style="margin:0 0 4px">最強</div>${themeRows(snap.themesTop.map(t => d.theme[t.id] || t))}
        <div class="cap" style="margin:10px 0 4px">最弱</div>${themeRows(snap.themesBottom.map(t => d.theme[t.id] || t))}
@@ -238,10 +238,12 @@ function pageTheme(id) {
 
 /* ---------- 台股／美股切換 ---------- */
 let market = 'TW';
-try { market = localStorage.getItem('sr-market') === 'US' ? 'US' : 'TW'; } catch (e) {}
+const US_ON = false;   // 2026-12-25 使用者決定專注台股；要恢復美股改成 true，並重新啟用 Mac 的美股排程
+try { market = US_ON && localStorage.getItem('sr-market') === 'US' ? 'US' : 'TW'; } catch (e) {}
 const isUS = () => market === 'US';
 const inMkt = x => (x.market === 'US') === isUS();
 function mktSwitch() {
+  if (!US_ON) return '';
   return `<div style="display:flex;gap:8px;margin:0 0 12px">${[['TW', '台股'], ['US', '美股']].map(([k, t]) => `<button class="btn ${market === k ? '' : 'alt'}" data-mkt="${k}" style="flex:1;margin:0;padding:9px">${t}</button>`).join('')}</div>`;
 }
 function setMarket(k) { market = k; try { localStorage.setItem('sr-market', k); } catch (e) {} }
@@ -323,7 +325,7 @@ function pageCards() {
 }
 const http = u => /^https:\/\//.test(u || '');
 function pageCard(id) {
-  const c = state.data && state.data.card[id];
+  const c = (US_ON || !/^US:/.test(id)) && state.data && state.data.card[id];
   if (!c) return header('研究卡') + placeholder('找不到這檔', '可能已經掉出前 10 名且沒有持有');
   const n = c.news, pct = (x, d = 1) => (x == null ? '—' : sign(x, d)), us = c.market === 'US';
   return header(`${c.name} ${c.sid}`, us ? mktLine() : updatedLine()) + `<div class="card"><h3>${us ? (c.em ? `新興公司第 ${c.em}/3 階段` : c.scout ? '新興候選，未買' : c.rank4 && !c.rank2 ? `成分股精選第 ${c.rank4} 名` : `動能第 ${c.rank || '—'} 名・財報第 ${c.rank2 || '—'} 名`) : c.rank ? '第 ' + c.rank + ' 名' : '不在排名內'}<span class="r">${c.score == null ? '' : fmt(c.score, 0) + ' 分'}</span></h3><div>${stTag(c.state)}</div>
@@ -362,7 +364,7 @@ function pageSettings() {
       <button class="btn" id="cfgSave">儲存並測試</button></div>
     ${securitySection(state.canBio)}
     <div class="card"><h3>通知</h3>
-      <p class="cap" style="margin:0 0 10px">台股每天晚上、美股每天早上各推一則摘要；要換股、大盤狀態改變、AI 查到利空、資料沒更新時另外通知。</p>
+      <p class="cap" style="margin:0 0 10px">每個交易日晚上推一則摘要；要換股、大盤狀態改變、AI 查到利空、資料沒更新時另外通知。</p>
       ${!pushOk ? '<p class="msg">這個瀏覽器不支援推播。iPhone 請先「加入主畫面」，再從主畫面打開。</p>'
         : state.sub ? '<div class="kv"><span>這台裝置</span><span>已開啟</span></div><button class="btn alt" id="pushTest">送一則測試通知</button><button class="btn ghost" id="pushOff">關閉這台裝置的通知</button>'
         : '<button class="btn" id="pushOn">開啟這台裝置的通知</button>'}</div>
