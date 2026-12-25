@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.7.3';
+const APP_VERSION = '1.8.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -26,15 +26,14 @@ function toast(msg) {
 function parseAll(raw) {
   const out = {};
   TYPES.forEach(type => {
-    const rows = (raw && raw[type]) || {}, parts = {}, items = {};
-    Object.keys(rows).forEach(key => {
-      const m = key.match(/^(.*)#(\d+)\/(\d+)$/);
-      if (m) { (parts[m[1]] = parts[m[1]] || { n: +m[3], p: {} }).p[+m[2]] = rows[key].data; return; }
-      try { items[key] = JSON.parse(rows[key].data); } catch (e) { /* 壞資料略過 */ }
+    const rows = (raw && raw[type]) || {}, sets = {}, items = {}, ver = {};
+    Object.keys(rows).forEach(key => {   // 段數改變時舊段會留著：同一組＝同名、同段數、同版本
+      const m = key.match(/^(.*)#(\d+)\/(\d+)$/), v = +rows[key].version || 0, k = m ? m[1] : key, n = m ? +m[3] : 1, id = JSON.stringify([k, m ? n : 0, v]);
+      (sets[id] = sets[id] || { k, n, v, cut: !!m, p: {} }).p[m ? +m[2] : 1] = rows[key].data;
     });
-    Object.keys(parts).forEach(k => {
-      const x = parts[k]; if (Object.keys(x.p).length !== x.n) return;   // 段落不齊就先不顯示
-      try { items[k] = JSON.parse(Array.from({ length: x.n }, (_, i) => JSON.parse(x.p[i + 1])._part).join('')); } catch (e) {}
+    Object.values(sets).forEach(x => {
+      if (Object.keys(x.p).length !== x.n || (x.k in items && ver[x.k] >= x.v)) return;   // 段落不齊就先不顯示；只留最新的一組
+      try { items[x.k] = JSON.parse(x.cut ? Array.from({ length: x.n }, (_, i) => JSON.parse(x.p[i + 1])._part).join('') : x.p[1]); ver[x.k] = x.v; } catch (e) { /* 壞資料略過 */ }
     });
     out[type] = items;
   });
@@ -139,17 +138,43 @@ function pageHome() {
      <div class="card"><h3>待處理</h3>${snap.todo && snap.todo.length ? snap.todo.map(x => `<div class="kv"><span>${esc(x.date || '')}</span><span>${esc(x.text || '')}</span></div>`).join('') : '<div class="msg">沒有</div>'}</div>`;
 }
 
-const segThemes = k => `<div style="display:flex;gap:8px;margin:0 0 12px">${[['themes', '族群熱度'], ['radar', '題材雷達'], ['chains', '產業鏈']].map(([x, t]) => `<a class="btn ${k === x ? '' : 'alt'}" href="#${x}" style="flex:1;margin:0;padding:9px 4px;text-align:center;text-decoration:none">${t}</a>`).join('')}</div>`;
+const segThemes = k => `<div style="display:flex;gap:8px;margin:0 0 12px">${[['ref', '綜合參考'], ['radar', '題材雷達'], ['chains', '產業鏈'], ['themes', '族群熱度']].map(([x, t]) => `<a class="btn ${k === x ? '' : 'alt'}" href="#${x}" style="flex:1;margin:0;padding:9px 2px;font-size:14px;text-align:center;text-decoration:none">${t}</a>`).join('')}</div>`;
 const rep = k => state.data && state.data.report[k];
 const SUP = { '有': ['有營收支撐', 'ok'], '普通': ['營收普通', ''], '沒有': ['沒有營收支撐', 'warn'] };
 const supTag = x => { const [t, c] = SUP[x] || [x, '']; return `<span class="tag ${c}">${esc(t)}</span>`; };
 const GR = { '成長放緩': 'gold', '營收衰退': 'warn', '另有故事': '', '成長來源不明': '', '已兌現': 'ok', '純但未兌現': 'gold', '未兌現': 'gold', '股價先跑': 'warn', '沾邊': '', '純度不明': '' };
 const li = l => (l || []).filter(x => x && !/(^|：)(null|None|undefined)?$/.test(x)).map(x => `<p class="msg" style="margin:6px 0">・${esc(String(x).replace(/null/g, '「查無」'))}</p>`).join('');
-const radarRow = x => `<div class="list-item"><div style="display:flex"><b>${esc(x.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(x.sid)}</span><span class="${cls(x.r20)}" style="margin-left:auto">${sign(x.r20, 0)}</span></div><div style="margin-top:5px">${supTag(x.sup)}<span class="tag">營收年增 ${sign(x.yoy, 0)}</span>${x.high ? '<span class="tag ok">營收 12 個月新高</span>' : ''}</div></div>`;
+// 綜合參考：R:link 由 Mac 每天算好；只供對照，不影響模擬單
+const OP = { '加分': 'ok', '中性': '', '留意': 'warn' }, LB = { '題材帶動': 'ok', '還沒反映': 'gold', '營收衰退': 'warn', '沾邊': 'warn' };
+const lk = sid => { const o = rep('R:link'); return o && o.stocks[sid]; };
+const lkTags = sid => { const z = lk(sid); return z ? `<span class="tag ${OP[z.op]}">參考：${esc(z.op)}</span><span class="tag ${LB[z.lab] || ''}">產業鏈：${esc(z.lab)}</span>` : ''; };
+const more = (l, f, n = 5) => l.slice(0, n).map(f).join('') + (l.length > n ? `<details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看其他 ${l.length - n} 檔 ▾</span><span class="m1">收起 ▴</span></summary>${l.slice(n).map(f).join('')}</details>` : '');
+const lkRow = z => `<a class="list-item" href="#stock/${esc(z.sid)}"><div style="display:flex"><b>${esc(z.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(z.sid)}</span><span class="cap" style="margin:0 0 0 auto">營收年增 ${sign(z.yoy, 0)}</span></div><div style="margin-top:5px">${lkTags(z.sid)}</div>${z.why.filter(w => w[0] < 0).map(w => `<div class="cap">▼ ${esc(w[1])}</div>`).join('')}</a>`;
+function pageRef() {
+  const o = rep('R:link'); if (!o) return header('綜合參考', updatedLine()) + segThemes('ref') + placeholder('綜合參考', '每個交易日晚上更新，還沒有資料。');
+  const S = o.stocks, get = l => l.map(s => S[s]).filter(Boolean), own = get([...new Set(o.ports.flatMap(a => a.hold))]), buy = get([...new Set(o.ports.flatMap(a => a.buy))]), hot = get(o.hot), by = (a, b) => a.pts - b.pts, s = o.score || {};
+  const good = hot.filter(z => z.op === '加分').sort((a, b) => b.pts - a.pts), bad = hot.filter(z => z.op === '留意').sort(by);
+  const tab = (t, d) => (d && Object.keys(d).length ? `<div class="scroll"><table><tr><th>${t}</th><th>檔數</th><th>平均</th><th>贏的比例</th></tr>${Object.keys(d).map(k => `<tr><td>${esc(k)}</td><td>${d[k].n}</td><td class="${cls(d[k].avg)}">${sign(d[k].avg)}</td><td>${Math.round(d[k].win * 100)}%</td></tr>`).join('')}</table></div>` : '');
+  return header('綜合參考', '資料日 ' + esc(o.date)) + segThemes('ref') + `<div class="card"><h3>怎麼看</h3><p class="msg">把營收、毛利率、產業鏈和雷達合起來看。「加分」是好的條件比較多，「留意」是要先查清楚，都不是買賣訊號，也不會改變模擬單。</p></div>
+    <div class="card"><h3>模擬單持股<span class="r">${own.length} 檔</span></h3>${own.length ? more([...own].sort(by), lkRow, 10) : '<div class="msg">目前沒有持股</div>'}</div>
+    ${buy.length ? `<div class="card"><h3>準備買進</h3>${buy.map(lkRow).join('')}</div>` : ''}
+    <div class="card"><h3>熱門股：加分<span class="r">${good.length} 檔</span></h3>${good.length ? more(good, lkRow) : '<div class="msg">今天沒有</div>'}<p class="cap">回測裡，熱門又有營收支撐的股票，之後比沒有支撐的好；但直接追熱門股仍輸 0050。</p></div>
+    <div class="card"><h3>熱門股：留意<span class="r">${bad.length} 檔</span></h3>${bad.length ? more(bad, lkRow) : '<div class="msg">今天沒有</div>'}</div>
+    <div class="card"><h3>這套參考準不準</h3>${kv('已記錄', (s.n || 0) + ' 檔')}${kv('已到期', (s.done || 0) + ' 檔')}${tab('參考', s.op)}${tab('產業鏈', s.lab)}${tab('只看熱門股', s.hotLab)}<p class="cap">記錄後隔天算起 60 個交易日，和 0050 比。${s.done ? '' : '第一批約 2027 年 4 月到期，之前還不知道準不準。'}</p></div>`;
+}
+function pageStock(id) {
+  const z = lk(id); if (!z) return header('綜合參考') + placeholder('沒有這檔的資料', '只整理研究過、熱門或模擬單裡的股票');
+  const m = z.gm;
+  return header(`${z.name} ${z.sid}`, esc(z.sector || '')) + `<div class="card"><h3>參考判斷</h3><div>${lkTags(id)}${z.hot ? '<span class="tag gold">正在熱門</span>' : ''}</div>${z.why.length ? z.why.map(w => `<p class="msg" style="margin:6px 0"><span class="${w[0] > 0 ? 'up' : 'down'}">${w[0] > 0 ? '＋' : '－'}</span> ${esc(w[1])}</p>`).join('') : '<p class="msg">沒有特別好或特別差的地方</p>'}<p class="cap">不是買賣建議，不影響模擬單。</p></div>
+    <div class="card"><h3>數字</h3>${kv('月營收年增', sign(z.yoy, 0), cls(z.yoy))}${kv('營收支撐', esc(z.sup))}${m ? kv('毛利率 ' + esc(m.q), m.v + '%' + (m.d == null ? '' : `（比去年 ${m.d > 0 ? '+' : ''}${m.d} 點）`), cls(m.d)) : ''}${kv('近 20 天比 0050', sign(z.r20, 0), cls(z.r20))}${kv('近 60 天比 0050', sign(z.r60, 0), cls(z.r60))}</div>
+    <div class="card"><h3>產業鏈</h3>${z.chains.length ? z.chains.map(c => `<a class="list-item" href="#chain/${esc(c.id)}"><b>${esc(c.title)}</b><div style="margin-top:4px"><span class="tag ${GR[c.grade]}">${esc(c.grade)}</span><span class="cap">相關產品占營收 ${pur(c)}</span></div><div class="cap">成長來源：${esc(c.driver || '查無')}</div></a>`).join('') : '<div class="msg">還沒研究過。可以請 Claude 補做。</div>'}</div>
+    ${state.data.card[id] ? `<a class="btn alt" href="#card/${esc(id)}" style="text-align:center;text-decoration:none">看研究卡</a>` : ''}`;
+}
+const radarRow = x => `<a class="list-item" href="#stock/${esc(x.sid)}"><div style="display:flex"><b>${esc(x.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(x.sid)}</span><span class="${cls(x.r20)}" style="margin-left:auto">${sign(x.r20, 0)}</span></div><div style="margin-top:5px">${supTag(x.sup)}<span class="tag">營收年增 ${sign(x.yoy, 0)}</span>${x.high ? '<span class="tag ok">營收 12 個月新高</span>' : ''}</div><div style="margin-top:4px">${lkTags(x.sid)}</div></a>`;
 function pageRadar() {
   const r = rep('R:radar'); if (!r) return header('題材雷達', updatedLine()) + segThemes('radar') + placeholder('題材雷達', '每個交易日晚上更新，還沒有資料。');
   return header('題材雷達', '資料日 ' + esc(r.date)) + segThemes('radar') + (r.groups.length ? r.groups.map((g, i) => { const n = k => g.filter(x => x.sup === k).length;
-    return `<div class="card"><h3>第 ${i + 1} 群<span class="r">${g.length} 檔・${n('有')} 檔有營收支撐</span></h3><div class="cap" style="margin:0 0 6px">主要產業：${esc([...new Set(g.map(x => x.sector))].slice(0, 3).join('、'))}</div>
+    return `<div class="card"><h3>第 ${i + 1} 群<span class="r">${g.length} 檔・${n('有')} 檔有營收支撐</span></h3><div class="cap" style="margin:0 0 6px">主要產業：${esc([...new Set(g.map(x => x.sector))].slice(0, 3).join('、'))}</div>${((rep('R:link') || {}).rdate === r.date && (rep('R:link').themes[i] || []).length) ? `<div class="cap" style="margin:0 0 6px">可能的題材：${rep('R:link').themes[i].map(t => `<a href="#chain/${esc(t.id)}" style="color:var(--ok)">${esc(t.title.split(/[：（]/)[0])}（${t.n} 檔）</a>`).join('、')}</div>` : ''}
       <div style="display:flex" class="cap"><span>股票</span><span style="margin-left:auto">近 20 天比 0050 多漲</span></div>
       ${g.slice(0, 3).map(radarRow).join('')}${g.length > 3 ? `<details class="more"><summary class="btn alt" style="text-align:center;list-style:none"><span class="m0">看其他 ${g.length - 3} 檔 ▾</span><span class="m1">收起 ▴</span></summary>${g.slice(3).map(radarRow).join('')}</details>` : ''}</div>`; }).join('') : '<div class="card"><div class="empty">今天沒有明顯一起動的股票群</div></div>')
     + `<p class="cap" style="padding:0 4px 12px">例如 +101%，是近 20 個交易日的漲幅比 0050 多 101 個百分點，不是今天的漲幅。程式用股價找出一起動的股票，不是買進名單：回測裡，直接買熱門題材股會輸 0050。</p>`;
@@ -268,7 +293,7 @@ function pageLedger(id) {
       ${kv('帳戶淨值', money(cur.value) + unit)}${kv('股票比例', fmt(cur.expo, 0) + '%')}${kv('累計交易成本', money(cur.cost) + unit)}${cur.tax == null ? '' : kv('累計配息預扣稅', money(cur.tax) + unit)}<p class="cap">${RULES[cur.id]}</p></div>
     ${cur.pending.length ? `<div class="card"><h3>下個交易日要調整</h3>${cur.pending.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${p.to > p.frm ? '買' : '賣'} ${esc(p.name)}</b><span style="margin-left:auto">${fmt(p.frm, 0)}% → ${fmt(p.to, 0)}%</span></div><div class="cap">${esc(p.why)}</div></a>`).join('')}</div>` : ''}
     ${cur.notes.length ? `<div class="card"><h3>目前狀況</h3>${cur.notes.map(n => `<div class="cap">・${esc(n)}</div>`).join('')}</div>` : ''}
-    <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.em ? '新興公司' : p.rank ? '第 ' + p.rank + ' 名' : p.sid === 'QQQ' ? '核心' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}${p.em ? '・第 ' + p.em + '/3 階段' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
+    <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.em ? '新興公司' : p.rank ? '第 ' + p.rank + ' 名' : p.sid === 'QQQ' ? '核心' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}${p.em ? '・第 ' + p.em + '/3 階段' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}${isUS() ? '' : lkTags(p.sid)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
     <div class="card"><h3>交易紀錄<span class="r">共 ${cur.ntrades} 筆</span></h3>${cur.trades.length ? cur.trades.map(t => `<div class="list-item"><div style="display:flex"><b>${t.side} ${esc(t.name)}</b><span style="margin-left:auto">${isUS() ? fmt(t.q, 2) : money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${t.pnl > 0 ? '+' : ''}${money(t.pnl)}</span>`}</div></div>`).join('') : '<div class="msg">還沒有成交</div>'}</div>
     <p class="cap" style="padding:0 4px 12px">模擬單不會真的下單。${isUS() ? '每個帳戶 3 萬美元，比照 Firstrade：手續費 0、可買碎股，已扣賣出規費與買賣價差，配息扣 30% 稅後再投入。不含匯率變化與匯款費。' : '每個帳戶 100 萬，以收盤價成交，已扣手續費、證交稅與滑價；配息以再投入計算。'}</p>`;
 }
@@ -278,7 +303,7 @@ const VERD = { '正常': 'ok', '留意': 'gold', '利空': 'bad' };
 const yoyUS = (x, d = 1) => (x == null ? '—' : x >= 300 ? '逾 300%' : sign(x, d));
 function cardRow(c, i, a, rk = c.rank) {
   return `<a class="list-item" href="#card/${c.market === 'US' ? 'US:' : ''}${esc(c.sid)}"><div style="display:flex;align-items:center"><b>${rk ? rk + '. ' : ''}${esc(c.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(c.sid)}</span><span style="margin-left:auto;padding-left:8px;white-space:nowrap">${c.market === 'US' ? '營收 ' + yoyUS(c.yoy, 0) : c.score == null ? '出榜' : fmt(c.score, 0) + ' 分'}</span></div>
-    <div style="margin-top:5px">${stTag(c.state)}${c.news ? `<span class="tag ${VERD[c.news.verdict]}">查證：${esc(c.news.verdict)}${(c.news.doubts || []).length ? '・有疑慮' : ''}</span>` : ''}${c.em ? `<span class="tag ok">新興第 ${c.em}/3 階段</span>` : c.scout ? '<span class="tag">研究中，未買</span>' : ''}${c.held.length ? '<span class="tag">持有</span>' : ''}</div></a>`;
+    <div style="margin-top:5px">${stTag(c.state)}${c.news ? `<span class="tag ${VERD[c.news.verdict]}">查證：${esc(c.news.verdict)}${(c.news.doubts || []).length ? '・有疑慮' : ''}</span>` : ''}${c.em ? `<span class="tag ok">新興第 ${c.em}/3 階段</span>` : c.scout ? '<span class="tag">研究中，未買</span>' : ''}${c.held.length ? '<span class="tag">持有</span>' : ''}${c.market === 'US' ? '' : lkTags(c.sid)}</div></a>`;
 }
 function pageCards() {
   const all = state.data ? Object.values(state.data.card).filter(inMkt) : [];
@@ -301,6 +326,7 @@ function pageCard(id) {
   const n = c.news, pct = (x, d = 1) => (x == null ? '—' : sign(x, d)), us = c.market === 'US';
   return header(`${c.name} ${c.sid}`, us ? mktLine() : updatedLine()) + `<div class="card"><h3>${us ? (c.em ? `新興公司第 ${c.em}/3 階段` : c.scout ? '新興候選，未買' : c.rank4 && !c.rank2 ? `成分股精選第 ${c.rank4} 名` : `動能第 ${c.rank || '—'} 名・財報第 ${c.rank2 || '—'} 名`) : c.rank ? '第 ' + c.rank + ' 名' : '不在排名內'}<span class="r">${c.score == null ? '' : fmt(c.score, 0) + ' 分'}</span></h3><div>${stTag(c.state)}</div>
       ${kv('收盤', fmt(c.px, 2) + `（${pct(c.day)}）`, cls(c.day))}${kv('產業', esc(c.sector || '—'))}${c.listed && (c.em || c.scout) ? kv('上市日', esc(c.listed)) : ''}${kv('持有', c.held.length ? esc(c.held.join('、')) : '沒有')}</div>
+    ${!us && lk(id) ? `<div class="card"><h3>綜合參考</h3><div>${lkTags(id)}</div>${lk(id).why.map(w => `<div class="cap">${w[0] > 0 ? '＋' : '－'} ${esc(w[1])}</div>`).join('')}<a class="btn alt" href="#stock/${esc(id)}" style="text-align:center;text-decoration:none">看產業鏈與產品</a></div>` : ''}
     <div class="card"><h3>技術面</h3>${kv('12-1 月動能', pct(c.mom, 0), cls(c.mom))}${kv('距 52 週高點', pct(c.near))}${kv('比 60 日線', pct(c.ma60), cls(c.ma60))}${kv(us ? '近 20 天（SPY）' : '近 20 天（0050）', `${pct(c.r20)}（${pct(c.r20b)}）`, cls(c.r20))}</div>
     ${us ? `<div class="card"><h3>基本面<span class="r">${c.filed ? 'SEC 申報 ' + esc(c.filed) : ''}</span></h3>${kv('季營收年增' + (c.qend ? `（到 ${esc(c.qend)}）` : ''), yoyUS(c.yoy), cls(c.yoy))}${kv('比前幾季', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('獲利驚喜', c.sue == null ? '—' : fmt(c.sue, 1), cls(c.sue))}${kv('近一年殖利率', c.yld == null ? '—' : fmt(c.yld, 2) + '%')}<p class="cap">獲利驚喜＝單季淨利比去年多賺的幅度，除以平常的波動；大於 1 算明顯變好，小於 0 是變差。</p></div>` : `<div class="card"><h3>基本面</h3>${kv('月營收年增', pct(c.yoy), cls(c.yoy))}${kv('近 3 月比近 12 月年增', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('同產業營收成長的公司', c.breadth == null ? '—' : fmt(c.breadth, 0) + '%')}</div>
     <div class="card"><h3>法人<span class="r">近 ${c.instDays} 日・張</span></h3>${kv('外資', c.fi == null ? '—' : (c.fi > 0 ? '+' : '') + money(c.fi), cls(c.fi))}${kv('投信', c.it == null ? '—' : (c.it > 0 ? '+' : '') + money(c.it), cls(c.it))}<p class="cap">只供參考，不計入總分。</p></div>`}
@@ -402,8 +428,8 @@ async function unsubscribe() {
 
 /* ---------- 主畫面 ---------- */
 function tabs() {
-  const r = route(), on = k => (r === k || r.startsWith(k + '/') || (k === 'themes' && (r.startsWith('theme/') || r === 'radar' || r.startsWith('chain'))) || (k === 'cards' && r.startsWith('card/')) ? 'on' : '');
-  return [['home', '◉', '總覽'], ['themes', '▤', '族群'], ['cards', '❏', '研究卡'], ['ledger', '≋', '模擬單'], ['reports', '☰', '報告']]
+  const r = route(), on = k => (r === k || r.startsWith(k + '/') || (k === 'ref' && (r.startsWith('theme') || r === 'radar' || r.startsWith('chain') || r.startsWith('stock/'))) || (k === 'cards' && r.startsWith('card/')) ? 'on' : '');
+  return [['home', '◉', '總覽'], ['ref', '▤', '參考'], ['cards', '❏', '研究卡'], ['ledger', '≋', '模擬單'], ['reports', '☰', '報告']]
     .map(([k, i, t]) => `<a href="#${k}" class="${on(k)}"><b>${i}</b>${t}</a>`).join('');
 }
 function render() {
@@ -411,7 +437,7 @@ function render() {
   if (lock.locked) { nav.style.display = 'none'; app.innerHTML = pageLock(); bindLock(); return; }
   nav.style.display = ''; nav.innerHTML = tabs();
   const r = route();
-  app.innerHTML = r === 'settings' ? pageSettings() : r === 'themes' ? pageThemes() : r === 'radar' ? pageRadar() : r === 'chains' ? pageChains() : r.startsWith('chain/') ? pageChain(r.slice(6)) : r.startsWith('theme/') ? pageTheme(decodeURIComponent(r.slice(6)))
+  app.innerHTML = r === 'settings' ? pageSettings() : r === 'themes' ? pageThemes() : r === 'radar' ? pageRadar() : r === 'ref' ? pageRef() : r.startsWith('stock/') ? pageStock(decodeURIComponent(r.slice(6))) : r === 'chains' ? pageChains() : r.startsWith('chain/') ? pageChain(r.slice(6)) : r.startsWith('theme/') ? pageTheme(decodeURIComponent(r.slice(6)))
     : r === 'cards' ? pageCards() : r.startsWith('card/') ? pageCard(decodeURIComponent(r.slice(5))) : r.startsWith('ledger') ? pageLedger(r.slice(7)) : r.startsWith('reports') ? pageReports(r.slice(8)) : pageHome();
   bindCommon();
   if (r === 'settings') bindSettings();
