@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -325,7 +325,7 @@ function pageLedger(id) {
 const VERD = { '正常': 'ok', '留意': 'gold', '利空': 'bad' };
 const yoyUS = (x, d = 1) => (x == null ? '—' : x >= 300 ? '逾 300%' : sign(x, d));
 function cardRow(c, i, a, rk = c.rank) {
-  return `<a class="list-item" href="#card/${c.market === 'US' ? 'US:' : ''}${esc(c.sid)}"><div style="display:flex;align-items:center"><b>${rk ? rk + '. ' : ''}${esc(c.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(c.sid)}</span><span style="margin-left:auto;padding-left:8px;white-space:nowrap">${c.market === 'US' ? '營收 ' + yoyUS(c.yoy, 0) : c.score == null ? '出榜' : fmt(c.score, 0) + ' 分'}</span></div>
+  return `<a class="list-item" href="#card/${c.market === 'US' ? 'US:' : ''}${esc(c.sid)}"><div style="display:flex;align-items:center"><b>${rk ? rk + '. ' : ''}${esc(c.name)}</b><span class="cap" style="margin:0 0 0 8px">${esc(c.sid)}</span><span style="margin-left:auto"></span>${spark(c.sp)}${c.sp ? `<span style="flex:none;min-width:70px;text-align:right;line-height:1.25"><b class="${cls(c.day)}">${sign(c.day)}</b><br><span class="cap" style="white-space:nowrap">${c.score == null ? '出榜' : fmt(c.score, 0) + ' 分'}</span></span>` : `<span style="padding-left:8px;white-space:nowrap">${c.market === 'US' ? '營收 ' + yoyUS(c.yoy, 0) : c.score == null ? '出榜' : fmt(c.score, 0) + ' 分'}</span>`}</div>
     <div style="margin-top:5px">${stTag(c.state)}${c.news ? `<span class="tag ${VERD[c.news.verdict]}">查證：${esc(c.news.verdict)}${(c.news.doubts || []).length ? '・有疑慮' : ''}</span>` : ''}${c.em ? `<span class="tag ok">新興第 ${c.em}/3 階段</span>` : c.scout ? '<span class="tag">研究中，未買</span>' : ''}${c.held.length ? '<span class="tag">持有</span>' : ''}${c.market === 'US' ? '' : lkTags(c.sid)}</div></a>`;
 }
 function pageCards() {
@@ -340,7 +340,7 @@ function pageCards() {
   }
   return header('研究卡', mktLine()) + mktSwitch() + `<div class="card"><h3>總分前 10 名<span class="r">同產業最多 3 檔</span></h3>${top.map(c => cardRow(c)).join('')}</div>
     ${rest.length ? `<div class="card"><h3>持有但掉出前 10</h3>${rest.map(c => cardRow(c)).join('')}</div>` : ''}
-    <p class="cap" style="padding:0 4px 12px">總分滿分 100：動能與接近 52 週高點占 2/3，營收年增與加速占 1/3。${st && st.ledger ? '新聞只查要買進或變弱的股票。' : ''}</p>`;
+    <p class="cap" style="padding:0 4px 12px">漲跌是最近一個交易日，小圖是近半個月走勢（紅漲綠跌）。總分滿分 100：動能與接近 52 週高點占 2/3，營收年增與加速占 1/3。${st && st.ledger ? '新聞只查要買進或變弱的股票。' : ''}</p>`;
 }
 const http = u => /^https:\/\//.test(u || '');
 function pageCard(id) {
@@ -348,7 +348,7 @@ function pageCard(id) {
   if (!c) return header('研究卡') + placeholder('找不到這檔', '可能已經掉出前 10 名且沒有持有');
   const n = c.news, pct = (x, d = 1) => (x == null ? '—' : sign(x, d)), us = c.market === 'US';
   return header(`${c.name} ${c.sid}`, us ? mktLine() : updatedLine()) + `<div class="card"><h3>${us ? (c.em ? `新興公司第 ${c.em}/3 階段` : c.scout ? '新興候選，未買' : c.rank4 && !c.rank2 ? `成分股精選第 ${c.rank4} 名` : `動能第 ${c.rank || '—'} 名・財報第 ${c.rank2 || '—'} 名`) : c.rank ? '第 ' + c.rank + ' 名' : '不在排名內'}<span class="r">${c.score == null ? '' : fmt(c.score, 0) + ' 分'}</span></h3><div>${stTag(c.state)}</div>
-      ${kv('收盤', fmt(c.px, 2) + `（${pct(c.day)}）`, cls(c.day))}${kv('產業', esc(c.sector || '—'))}${c.listed && (c.em || c.scout) ? kv('上市日', esc(c.listed)) : ''}${kv('持有', c.held.length ? esc(c.held.join('、')) : '沒有')}</div>
+      ${kv('收盤', fmt(c.px, 2) + `（${pct(c.day)}）`, cls(c.day))}${c.sp ? `<div class="kv"><span>近半個月</span><span style="display:flex;align-items:center;gap:8px">${spark(c.sp)}<b class="${cls(c.sp[c.sp.length - 1] - 100)}">${sign(c.sp[c.sp.length - 1] - 100)}</b></span></div>` : ''}${kv('產業', esc(c.sector || '—'))}${c.listed && (c.em || c.scout) ? kv('上市日', esc(c.listed)) : ''}${kv('持有', c.held.length ? esc(c.held.join('、')) : '沒有')}</div>
     ${!us && lk(id) ? `<div class="card"><h3>綜合參考</h3><div>${lkTags(id)}</div>${lk(id).why.map(w => `<div class="cap">${w[0] > 0 ? '＋' : w[0] < 0 ? '－' : '⚠️'} ${esc(w[1])}</div>`).join('')}<a class="btn alt" href="#stock/${esc(id)}" style="text-align:center;text-decoration:none">看產業鏈與產品</a></div>` : ''}
     <div class="card"><h3>技術面</h3>${kv('12-1 月動能', pct(c.mom, 0), cls(c.mom))}${kv('距 52 週高點', pct(c.near))}${kv('比 60 日線', pct(c.ma60), cls(c.ma60))}${kv(us ? '近 20 天（SPY）' : '近 20 天（0050）', `${pct(c.r20)}（${pct(c.r20b)}）`, cls(c.r20))}</div>
     ${us ? `<div class="card"><h3>基本面<span class="r">${c.filed ? 'SEC 申報 ' + esc(c.filed) : ''}</span></h3>${kv('季營收年增' + (c.qend ? `（到 ${esc(c.qend)}）` : ''), yoyUS(c.yoy), cls(c.yoy))}${kv('比前幾季', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('獲利驚喜', c.sue == null ? '—' : fmt(c.sue, 1), cls(c.sue))}${kv('近一年殖利率', c.yld == null ? '—' : fmt(c.yld, 2) + '%')}<p class="cap">獲利驚喜＝單季淨利比去年多賺的幅度，除以平常的波動；大於 1 算明顯變好，小於 0 是變差。</p></div>` : `<div class="card"><h3>基本面</h3>${kv('月營收年增', pct(c.yoy), cls(c.yoy))}${kv('近 3 月比近 12 月年增', c.acc == null ? '—' : (c.acc > 0 ? '加速 +' : '減速 ') + fmt(c.acc, 1) + ' 點', cls(c.acc))}${kv('同產業營收成長的公司', c.breadth == null ? '—' : fmt(c.breadth, 0) + '%')}</div>
