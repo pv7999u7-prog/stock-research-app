@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -299,6 +299,12 @@ const RULES = {
   U3: '一半放 QQQ，一半用「財報成長」的選股。QQQ 偏離 50% 超過 5 個百分點才調回。',
   U4: '只從 SPY、QQQ 成分股挑 15 檔當核心，成交越大的公司占越多，單一公司最多約 15%。新興成長公司最多占 20%：先買 1%，之後每份新財報仍達標才加到 2%、4%。新興公司要先過 AI 研究，利空或營收對不上就不買，「留意」的不加碼。',
 };
+/* 近半個月走勢小圖：起點＝100，漲紅跌綠，虛線是起點 */
+function spark(v) {
+  if (!v || v.length < 2 || v.some(x => x == null)) return '';
+  const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1, X = i => 2 + i / (v.length - 1) * 60, Y = x => 3 + (hi - x) / r * 20, d = v[v.length - 1] - v[0], c = d > 0 ? 'var(--up)' : d < 0 ? 'var(--down)' : 'var(--sub)';
+  return `<svg class="spark" viewBox="0 0 66 26" width="66" height="26" style="flex:none" role="img" aria-label="近半個月 ${sign(d)}"><line x1="2" x2="62" y1="${Y(v[0]).toFixed(1)}" y2="${Y(v[0]).toFixed(1)}" stroke="var(--line)" stroke-dasharray="2 2"/><polyline fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="${v.map((x, i) => X(i).toFixed(1) + ',' + Y(x).toFixed(1)).join(' ')}"/><circle cx="62" cy="${Y(v[v.length - 1]).toFixed(1)}" r="2" fill="${c}"/></svg>`;
+}
 function pageLedger(id) {
   const all = state.data ? (isUS() ? ['US:U1', 'US:U2', 'US:U3', 'US:U4'] : ['M', 'S', 'V', 'R']).map(k => state.data.nav[k]).filter(Boolean) : [];
   if (!all.length) return header('模擬單', mktLine()) + mktSwitch() + placeholder('模擬單', '還沒有資料，按 ↻ 更新');
@@ -310,7 +316,7 @@ function pageLedger(id) {
     ${cur.pending.length ? `<div class="card"><h3>下個交易日要調整</h3>${cur.pending.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${p.to > p.frm ? '買' : '賣'} ${esc(p.name)}</b><span style="margin-left:auto">${fmt(p.frm, 0)}% → ${fmt(p.to, 0)}%</span></div><div class="cap">${esc(p.why)}</div></a>`).join('')}</div>` : ''}
     ${cur.fork ? `<div class="card"><h3>決策分數<span class="r">${cur.picks ? esc(cur.picks.date.slice(5)) + ' 試算' : ''}</span></h3><p class="cap">從 ${esc(cur.fork)} 的每月全換複製而來，12/31 起四份輪流用自己的選法；之後兩者的差距，就是雷達和產業鏈有沒有幫助。</p>${cur.picks ? `<div class="scroll"><table><tr><th>股票</th><th>總分</th><th>技術</th><th>基本</th><th>產業鏈</th><th>雷達</th></tr>${cur.picks.rows.map(z => `<tr><td><a href="#stock/${esc(z.sid)}" style="color:${z.pick ? 'var(--tint)' : 'var(--sub)'}">${z.pick ? '✓ ' : ''}${esc(z.name)}</a></td><td>${fmt(z.pts, 0)}</td>${z.parts.map(x => `<td>${fmt(x, 0)}</td>`).join('')}</tr>`).join('')}</table></div><p class="cap">✓＝今天選股的話會買。分數夠但沒有 ✓，是同產業已滿 3 檔。每天試算，輪到換股的那一份才會真的買賣。</p>` : '<p class="msg">參考資料還沒更新</p>'}</div>` : ''}
     ${cur.notes.length ? `<div class="card"><h3>目前狀況</h3>${cur.notes.map(n => `<div class="cap">・${esc(n)}</div>`).join('')}</div>` : ''}
-    <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex"><b>${esc(p.name)}</b><span class="cap" style="margin:2px 0 0 8px">${fmt(p.w, 0)}%・${p.em ? '新興公司' : p.rank ? '第 ' + p.rank + ' 名' : p.sid === 'QQQ' ? '核心' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}${p.em ? '・第 ' + p.em + '/3 階段' : ''}</span><span class="${cls(p.pnl)}" style="margin-left:auto">${sign(p.pnl)}</span></div><div style="margin-top:4px">${stTag(p.state)}${isUS() ? '' : lkTags(p.sid)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
+    <div class="card"><h3>持股<span class="r">${cur.pos.length} 檔</span></h3>${cur.pos.some(p => p.sp) ? `<p class="cap">大字是 ${esc(cur.nav[cur.nav.length - 1][0].slice(5).replace('-', '/'))} 當天漲跌，小圖是近半個月走勢，損益從買進算起。</p>` : ''}${cur.pos.length ? cur.pos.map(p => `<a class="list-item" href="#card/${pre}${esc(p.sid)}"><div style="display:flex;align-items:center"><b style="white-space:nowrap">${esc(p.name)}</b><span class="cap" style="margin:2px 8px 0">${fmt(p.w, 0)}%・${p.em ? '新興公司' : p.rank ? '第 ' + p.rank + ' 名' : p.sid === 'QQQ' ? '核心' : '已出榜'}${p.sw ? '・已轉 ' + p.sw + '/3' : ''}${p.em ? '・第 ' + p.em + '/3 階段' : ''}</span><span style="margin-left:auto"></span>${spark(p.sp)}${p.day == null ? `<span class="${cls(p.pnl)}">${sign(p.pnl)}</span>` : `<span style="flex:none;min-width:78px;text-align:right;line-height:1.25"><b class="${cls(p.day)}">${sign(p.day)}</b><br><span class="cap" style="white-space:nowrap">損益 <span class="${cls(p.pnl)}">${sign(p.pnl)}</span></span></span>`}</div><div style="margin-top:4px">${stTag(p.state)}${isUS() ? '' : lkTags(p.sid)}</div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
     <div class="card"><h3>交易紀錄<span class="r">共 ${cur.ntrades} 筆</span></h3>${cur.trades.length ? cur.trades.map(t => `<div class="list-item"><div style="display:flex"><b>${t.side} ${esc(t.name)}</b><span style="margin-left:auto">${isUS() ? fmt(t.q, 2) : money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${t.pnl > 0 ? '+' : ''}${money(t.pnl)}</span>`}</div></div>`).join('') : '<div class="msg">還沒有成交</div>'}</div>
     <p class="cap" style="padding:0 4px 12px">模擬單不會真的下單。${isUS() ? '每個帳戶 3 萬美元，比照 Firstrade：手續費 0、可買碎股，已扣賣出規費與買賣價差，配息扣 30% 稅後再投入。不含匯率變化與匯款費。' : '每個帳戶 100 萬，以收盤價成交，已扣手續費、證交稅與滑價；配息以再投入計算。'}</p>`;
 }
