@@ -1,7 +1,7 @@
 // HK 研究：手機只看結果。資料由 Mac 算好上傳到 Apps Script＋試算表，App 用密碼讀取。
 'use strict';
 
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.19.0';
 const LS = { cfg: 'sr-cfg', cache: 'sr-cache' };
 const TYPES = ['snapshot', 'theme', 'card', 'trade', 'nav', 'monthly', 'report'];
 const STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新，回到 App 時自動更新
@@ -349,7 +349,7 @@ const smoney = x => (x == null ? '—' : (x > 0 ? '+' : '') + money(x));
 const benRet = r => (r.bench && r.bench.length ? (r.bench[r.bench.length - 1][1] / r.bench[0][1] - 1) * 100 : null);
 function realHome() {
   const r = rep('R:real'); if (!r) return '';
-  return `<a class="card" href="#real" style="display:block;color:inherit;text-decoration:none"><h3>實際投資<span class="r">${esc(r.date)} ›</span></h3>${r.err ? `<p class="msg">⚠️ ${esc(r.err)}</p>` : ''}<div class="hero ${cls(r.ret)}" style="font-size:32px">${sign(r.ret)}</div><div class="cap">總資產 ${money(r.value)} 元・損益 <span class="${cls(r.pnl)}">${smoney(r.pnl)}</span> 元</div></a>`;
+  return `<a class="card" href="#real" style="display:block;color:inherit;text-decoration:none"><h3>實際投資<span class="r">${esc(r.date)} ›</span></h3>${r.err ? `<p class="msg">⚠️ ${esc(r.err)}</p>` : ''}${r.start ? `<div class="hero ${cls(r.ret)}" style="font-size:32px">${sign(r.ret)}</div><div class="cap">總資產 ${money(r.value)} 元・損益 <span class="${cls(r.pnl)}">${smoney(r.pnl)}</span> 元</div>` : `<p class="msg" style="margin:0">已連接${esc(r.broker)}，還沒開始照方式投資</p>`}</a>`;
 }
 function pageReal() {
   const r = rep('R:real');
@@ -358,13 +358,13 @@ function pageReal() {
     <div class="card"><h3>連接後會顯示</h3><ol class="steps" style="list-style:disc"><li>總資產、現金、累計和當天損益</li><li>從開始那天起，和 0050 比</li><li>每檔持股的成本、現價、損益</li><li>準備下的單和成交紀錄</li></ol></div>`;
   const b = benRet(r), P = r.pos || [], W = r.pending || [], T = r.trades || [];
   return header('實際投資', [r.broker && esc(r.broker), '資料日 ' + esc(r.date)].filter(Boolean).join('・')) + `${r.err ? `<div class="card"><h3>⚠️ 連線有問題</h3><p class="msg">${esc(r.err)}</p><p class="cap">下面是最後一次成功讀到的資料。</p></div>` : ''}
-    <div class="card"><h3>累計報酬<span class="r">${esc(r.start)} 起</span></h3><div class="hero ${cls(r.ret)}">${sign(r.ret)}</div>
+    ${r.start ? `<div class="card"><h3>累計報酬<span class="r">${esc(r.start)} 起</span></h3><div class="hero ${cls(r.ret)}">${sign(r.ret)}</div>
       ${stats([['總資產', money(r.value) + ' 元'], ['累計損益', smoney(r.pnl) + ' 元', cls(r.pnl)], ['當天損益', smoney(r.day) + ' 元', cls(r.day)], ['比 0050', b == null || r.ret == null ? '—' : ppt(r.ret - b), b == null || r.ret == null ? '' : cls(r.ret - b)], ['現金', money(r.cash) + ' 元'], ['投入本金', money(r.invested) + ' 元']])}
       ${r.nav && r.nav.length && r.bench && r.bench.length ? `<div style="margin-top:16px">${navChart([{ name: '實際帳戶', nav: r.nav, bench: r.bench }])}</div>` : ''}</div>
-    <div class="card"><h3>投資方式</h3>${kv('照哪個方式', esc(r.method || '還沒選'))}${kv('最大跌幅', r.mdd == null ? '—' : fmt(r.mdd, 1) + '%')}</div>
+    <div class="card"><h3>投資方式</h3>${kv('照哪個方式', esc(r.method || '還沒選'))}${kv('最大跌幅', r.mdd == null ? '—' : fmt(r.mdd, 1) + '%')}</div>` : `<div class="card"><h3>已連接<span class="r">${esc((r.time || '').slice(5))} 讀取</span></h3>${stats([['總資產', money(r.value) + ' 元'], ['可用現金', money(r.cash) + ' 元']])}<p class="cap" style="margin-top:12px">現金是證券戶綁定的交割帳戶餘額，已算進還沒交割的款項。選好方式和投入金額後，才開始算報酬、和 0050 比。目前只查詢，不會下單。</p></div>`}
     ${W.length ? `<div class="card"><h3>準備下的單<span class="r">${W.length} 筆</span></h3>${W.map(o => `<div class="list-item"><div style="display:flex"><b>${esc(o.side)} ${esc(o.name)}</b><span style="margin-left:auto">${money(o.q)} 股</span></div><div class="cap">${esc(o.why)}</div></div>`).join('')}</div>` : ''}
-    <div class="card"><h3>持股<span class="r">${P.length} 檔</span></h3>${P.length ? P.map(p => `<a class="list-item" href="#stock/${esc(p.sid)}"><div style="display:flex;align-items:center"><b>${esc(p.name)}</b><span class="cap" style="margin:0 0 0 8px">${fmt(p.w, 0)}%</span>${mv(p, `損益 <span class="${cls(p.ret)}">${sign(p.ret)}</span>`)}</div><div class="cap">${money(p.q)} 股・成本 ${fmt(p.avg, 2)}・現價 ${fmt(p.px, 2)}・<span class="${cls(p.pnl)}">${smoney(p.pnl)} 元</span></div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
-    <div class="card"><h3>成交紀錄<span class="r">${T.length} 筆</span></h3>${T.length ? more(T, t => `<div class="list-item"><div style="display:flex"><b>${esc(t.side)} ${esc(t.name)}</b><span style="margin-left:auto">${money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${smoney(t.pnl)}</span>`}</div></div>`, 5, '筆') : '<div class="msg">還沒有成交</div>'}</div>`;
+    <div class="card"><h3>持股<span class="r">${P.length} 檔</span></h3>${P.length ? P.map(p => `<a class="list-item" href="#stock/${esc(p.sid)}"><div style="display:flex;align-items:center"><b>${esc(p.name)}</b><span class="cap" style="margin:0 0 0 8px">${fmt(p.w, 0)}%</span>${mv({ ...lk(p.sid), ...p }, `損益 <span class="${cls(p.ret)}">${sign(p.ret)}</span>`)}</div><div class="cap">${money(p.q)} 股・成本 ${fmt(p.avg, 2)}・現價 ${fmt(p.px, 2)}・<span class="${cls(p.pnl)}">${smoney(p.pnl)} 元</span></div></a>`).join('') : '<div class="msg">目前沒有持股</div>'}</div>
+    ${r.start ? `<div class="card"><h3>成交紀錄<span class="r">${T.length} 筆</span></h3>${T.length ? more(T, t => `<div class="list-item"><div style="display:flex"><b>${esc(t.side)} ${esc(t.name)}</b><span style="margin-left:auto">${money(t.q)} 股 × ${fmt(t.px, 2)}</span></div><div class="cap">${esc(t.d)}・${esc(t.why)}${t.pnl == null ? '' : `・損益 <span class="${cls(t.pnl)}">${smoney(t.pnl)}</span>`}</div></div>`, 5, '筆') : '<div class="msg">還沒有成交</div>'}</div>` : ''}`;
 }
 
 /* ---------- 研究卡 ---------- */
